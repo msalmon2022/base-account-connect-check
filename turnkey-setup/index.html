@@ -31,7 +31,8 @@
   <div id="signedIn" class="hidden">
     <p><strong>Authenticated Supabase account</strong></p>
     <div id="identity" class="status mono"></div>
-    <p class="warning">Authentication is working, but Turnkey provisioning is not enabled yet. Do not import a key or approve a transaction from this page.</p>
+    <p class="warning">The next check verifies your owner session and confirms that the server-side Turnkey secrets are present. It does not create a sub-organization, import a key, or authorize transactions.</p>
+    <button id="runPreflight">Check secure setup</button>
     <button id="signOut" class="secondary">Sign out</button>
   </div>
   <div id="status" class="status" role="status" aria-live="polite">Checking sign-in status…</div>
@@ -88,6 +89,21 @@
       status("Sign-in request failed: " + (e?.message || String(e)), true);
     } finally {
       sendLink.disabled = false;
+    }
+  });
+
+  document.getElementById("runPreflight").addEventListener("click", async () => {
+    const button = document.getElementById("runPreflight");
+    button.disabled = true;
+    status("Checking your authenticated owner session and server configuration…");
+    try {
+      const { data, error } = await supabase.functions.invoke("turnkey-provisioning-preflight", { body: {} });
+      if (error) throw error;
+      status("Secure preflight response:\\n" + JSON.stringify(data, null, 2));
+    } catch (e) {
+      status("Preflight failed: " + (e?.message || String(e)), true);
+    } finally {
+      button.disabled = false;
     }
   });
 
