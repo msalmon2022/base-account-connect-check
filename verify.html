@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101828">
+<title>Wallet Address Verification</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#0b1220;color:#eef2ff;padding:20px;display:grid;place-items:center}
+main{width:min(100%,620px);background:#111c2e;border:1px solid #29364c;border-radius:18px;padding:24px}
+h1{font-size:26px;margin:0 0 8px}p{color:#b7c3d8;line-height:1.55}
+button{width:100%;padding:14px;margin:8px 0;border:0;border-radius:10px;background:#3567ff;color:white;font-weight:700;font-size:15px}
+button.alt{background:#263b5c;border:1px solid #52709b}
+.panel{margin-top:12px;padding:14px;background:#0b1424;border:1px solid #26364e;border-radius:10px}
+.label{font-size:11px;color:#8fa4c2;text-transform:uppercase;letter-spacing:.08em}
+.value{margin-top:7px;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace}
+.good{color:#75e0ad}.warn{color:#ffd27a}.bad{color:#ff9b9b}
+</style>
+</head>
+<body><main>
+<h1>Wallet Address Verification</h1>
+<p>This diagnostic compares the address returned by the Coinbase/Base Account SDK with the address returned by the browser's injected wallet provider. It only requests public account addresses. It does not sign messages, approve tokens, or send funds.</p>
+<div class="panel"><div class="label">Your expected Base address</div><div class="value">0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div></div>
+<button id="base">Check Base Account SDK</button>
+<button id="injected" class="alt">Check Browser Wallet Provider</button>
+<div class="panel"><div class="label">Base Account SDK result</div><div class="value" id="baseResult">Not checked.</div></div>
+<div class="panel"><div class="label">Browser wallet provider result</div><div class="value" id="injectedResult">Not checked.</div></div>
+<div class="panel"><div class="label">Comparison</div><div class="value" id="comparison">Run both checks to compare.</div></div>
+<p><strong>Safety:</strong> If a wallet prompt asks you to sign, approve, or transfer anything, cancel it. Never enter or share your recovery phrase or private key.</p>
+</main>
+<script type="module">
+const EXPECTED="0x49730bde4d92d24c7b25fb03bc47c6593605789";
+const baseOut=document.getElementById("baseResult");
+const injectedOut=document.getElementById("injectedResult");
+const comparison=document.getElementById("comparison");
+let baseAddress="", injectedAddress="";
+function display(el,address,error){el.textContent=error||address||"No account returned.";el.className="value "+(address?(address.toLowerCase()===EXPECTED?"good":"warn"):"bad");}
+function compare(){if(!baseAddress||!injectedAddress){comparison.textContent="Run both checks. Some browsers do not expose an injected provider.";return;}
+comparison.textContent=baseAddress.toLowerCase()===injectedAddress.toLowerCase()?"Both providers returned the same address.": "The providers returned DIFFERENT addresses. This identifies which connection path is returning the unexpected account.";}
+document.getElementById("base").addEventListener("click",async()=>{
+baseOut.textContent="Connecting…";
+try{
+const {createBaseAccountSDK}=await import("https://esm.sh/@base-org/account");
+const sdk=createBaseAccountSDK({appName:"Wallet Address Verification"});
+const provider=sdk.getProvider();
+const accounts=await provider.request({method:"eth_requestAccounts"});
+baseAddress=Array.isArray(accounts)&&accounts.length?String(accounts[0]):"";
+display(baseOut,baseAddress,baseAddress?"": "No account returned by Base Account SDK.");
+}catch(e){display(baseOut,"",String(e?.message||e));}
+compare();
+});
+document.getElementById("injected").addEventListener("click",async()=>{
+injectedOut.textContent="Checking…";
+try{
+const provider=window.ethereum;
+if(!provider){display(injectedOut,"","No injected browser wallet provider detected. Try the Coinbase Wallet browser or extension.");return;}
+const accounts=await provider.request({method:"eth_requestAccounts"});
+injectedAddress=Array.isArray(accounts)&&accounts.length?String(accounts[0]):"";
+display(injectedOut,injectedAddress,injectedAddress?"":"No account returned by browser wallet provider.");
+}catch(e){display(injectedOut,"",String(e?.message||e));}
+compare();
+});
+</script></body></html>
