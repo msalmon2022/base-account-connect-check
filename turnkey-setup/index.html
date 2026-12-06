@@ -32,9 +32,9 @@
     <p><strong>Authenticated Supabase account</strong></p>
     <div id="identity" class="status mono"></div>
     <p class="warning">The next check verifies your owner session and confirms that the server-side Turnkey secrets are present. It does not create a sub-organization, import a key, or authorize transactions.</p>
-    <button id="runPreflight">Check secure setup</button>
     <button id="signOut" class="secondary">Sign out</button>
   </div>
+  <button id="runPreflight" disabled>Check secure setup — sign in first</button>
   <div id="status" class="status" role="status" aria-live="polite">Checking sign-in status…</div>
   <p class="small">Origin: https://msalmon2022.github.io<br>Passkey RP ID: msalmon2022.github.io<br>Existing Coinbase address remains unchanged: <span class="mono">0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</span></p>
 </main>
@@ -52,6 +52,7 @@
   const signedIn = document.getElementById("signedIn");
   const identity = document.getElementById("identity");
   const sendLink = document.getElementById("sendLink");
+  const runPreflight = document.getElementById("runPreflight");
 
   function status(message, bad = false) {
     statusEl.textContent = message;
@@ -63,11 +64,15 @@
     if (error || !data.user) {
       signedOut.classList.remove("hidden");
       signedIn.classList.add("hidden");
+      runPreflight.disabled = true;
+      runPreflight.textContent = "Check secure setup — sign in first";
       status("Not signed in. Enter the email already authorized for this Supabase project.");
       return;
     }
     signedOut.classList.add("hidden");
     signedIn.classList.remove("hidden");
+    runPreflight.disabled = false;
+    runPreflight.textContent = "Check secure setup";
     identity.textContent = "User ID: " + data.user.id + "\nEmail: " + (data.user.email || "not provided");
     status("Supabase verified your active user session. No Turnkey resources have been created.");
   }
@@ -93,7 +98,7 @@
   });
 
   document.getElementById("runPreflight").addEventListener("click", async () => {
-    const button = document.getElementById("runPreflight");
+    const button = runPreflight;
     button.disabled = true;
     status("Checking your authenticated owner session and server configuration…");
     try {
