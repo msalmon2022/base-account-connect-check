@@ -103,6 +103,7 @@ const vaultResult = document.getElementById("vaultResult");
 const subAccountResult = document.getElementById("subAccountResult");
 let provider = null;
 let connectedAddress = null;
+let getCryptoKeyAccountFn = null;
 
 const setStatus = (message, kind = "") => {
   status.textContent = message;
@@ -222,13 +223,16 @@ async function refreshConnection() {
 }
 
 try {
-  const { createBaseAccountSDK, getCryptoKeyAccount } = await import("https://esm.sh/@base-org/account");
-  const sdk = createBaseAccountSDK({ appName: "Base Wallet Read-only Check" });
-  provider = sdk.getProvider();
-  setStatus("Ready. Connect your wallet to verify its address and network.");
+  const sdkModule = await import("https://esm.sh/@base-org/account");
+  getCryptoKeyAccountFn = sdkModule.getCryptoKeyAccount;
+  // Use the exact browser wallet provider that returned the intended address
+  // in the independent diagnostic, instead of the Base Account SDK provider.
+  provider = window.ethereum || null;
+  if (!provider) throw new Error("No injected browser wallet provider was detected. Open this page in Coinbase Wallet's browser or a browser with the Coinbase Wallet extension enabled.");
+  setStatus("Ready. Using the browser wallet provider. Connect to verify the account and network.");
 } catch (error) {
-  const message = error && typeof error.message === "string" ? error.message : "SDK could not be loaded.";
-  setStatus("Could not load the Coinbase Wallet SDK: " + message, "bad");
+  const message = error && typeof error.message === "string" ? error.message : "Browser wallet provider could not be loaded.";
+  setStatus("Could not initialize the browser wallet provider: " + message, "bad");
 }
 
 connectButton.addEventListener("click", async () => {
@@ -343,7 +347,8 @@ createSubAccountButton.addEventListener("click", async () => {
     if (String(accounts?.[0] || "").toLowerCase() !== EXPECTED_ADDRESS) {
       throw new Error("Connected wallet does not match the configured owner address.");
     }
-    const { account } = await getCryptoKeyAccount();
+    if (typeof getCryptoKeyAccountFn !== "function") throw new Error("The Coinbase app-signer helper is unavailable in this session.");
+    const { account } = await getCryptoKeyAccountFn();
     if (!account) throw new Error("The SDK could not access an app signer. No account was created.");
     let key;
     if (account.type === "webAuthn" || account.type === "webauthn") {
