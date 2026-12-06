@@ -38,7 +38,8 @@
     <div id="attestationPanel" class="hidden">
       <div id="attestationStatus" class="status" role="status" aria-live="polite"></div>
       <p class="small">The preview below is held only in this page's memory. It is not submitted. Refreshing the page clears it. Do not post the attestation publicly.</p>
-      <pre id="requestPreview" class="status mono"></pre>
+      <div id="requestPreview" class="status mono"></div>
+      <button id="submitSubOrg" class="hidden">Create passkey-controlled sub-organization</button>
     </div>
   </div>
   <button id="runPreflight" disabled>Check secure setup — sign in first</button>
@@ -64,6 +65,9 @@
   const attestationPanel = document.getElementById("attestationPanel");
   const attestationStatus = document.getElementById("attestationStatus");
   const requestPreview = document.getElementById("requestPreview");
+  const submitSubOrgButton = document.getElementById("submitSubOrg");
+  let preparedPasskey = null;
+  let subOrganizationCreated = false;
   const TURNKEY_PARENT_ORG_ID = "efca9736-cee8-46d6-a90d-a8e7c8338c9f";
   const WEBAUTHN_RP_ID = "msalmon2022.github.io";
 
@@ -123,7 +127,7 @@
     try {
       const { data, error } = await supabase.functions.invoke("turnkey-provisioning-preflight", { body: {} });
       if (error) throw error;
-      status("Secure preflight response:\\n" + JSON.stringify(data, null, 2));
+      status("Secure preflight response:\n" + JSON.stringify(data, null, 2));
     } catch (e) {
       status("Preflight failed: " + (e?.message || String(e)), true);
     } finally {
@@ -189,13 +193,66 @@
         }
       };
 
+      preparedPasskey = {
+        challenge: requestDraft.parameters.rootUsers[0].authenticators[0].challenge,
+        attestation
+      };
+      submitSubOrgButton.classList.remove("hidden");
       attestationStatus.textContent =
-        "Passkey created on this device. Attestation captured. V8 request prepared locally only. No request was sent to Turnkey; no sub-organization or wallet was created.";
-      requestPreview.textContent = JSON.stringify(requestDraft, null, 2);
+        "Passkey created and attestation captured. Review the configuration below. Nothing has been sent to Turnkey yet.";
+      requestPreview.textContent = [
+        "Parent organization: verified Turnkey parent",
+        "Sub-organization: " + requestDraft.parameters.subOrganizationName,
+        "Root user: " + user.email,
+        "Root authentication: this device's passkey",
+        "Root API keys: none",
+        "Root quorum threshold: 1",
+        "Initial wallet: none",
+        "Status: prepared locally; not submitted"
+      ].join("\n");
     } catch (e) {
       attestationStatus.textContent = "Passkey preparation failed: " + (e?.message || String(e));
     } finally {
       createPasskeyButton.disabled = false;
+    }
+  });
+
+  submitSubOrgButton.addEventListener("click", async () => {
+    if (!preparedPasskey || subOrganizationCreated) {
+      attestationStatus.textContent = "Create request is unavailable or has already completed.";
+      return;
+    }
+    const approved = window.confirm(
+      "FINAL CONFIRMATION\n\nCreate one Turnkey sub-organization under the verified parent?\n\nRoot user: your signed-in account\nAuthentication: the passkey just created\nRoot API keys: none\nQuorum: 1\nInitial wallet: none\n\nThis sends the attestation to Turnkey and creates the sub-organization. It does not import your existing Coinbase wallet or authorize transactions."
+    );
+    if (!approved) return;
+    submitSubOrgButton.disabled = true;
+    attestationStatus.textContent = "Submitting the confirmed passkey sub-organization request securely…";
+    try {
+      const { data, error } = await supabase.functions.invoke("turnkey-create-sub-organization", {
+        body: {
+          challenge: preparedPasskey.challenge,
+          attestation: preparedPasskey.attestation,
+          confirmation: "CREATE_BASE_ACCOUNT_SUB_ORGANIZATION"
+        }
+      });
+      if (error) throw error;
+      if (!data?.ok || !data?.subOrganizationId) {
+        throw new Error(data?.error || "Turnkey did not confirm sub-organization creation.");
+      }
+      subOrganizationCreated = true;
+      preparedPasskey = null;
+      attestationStatus.textContent =
+        "Turnkey confirmed sub-organization creation. ID: " + data.subOrganizationId +
+        "\nRoot user ID: " + (data.rootUserIds?.[0] || "not returned") +
+        "\nNo wallet was created. Your existing Coinbase/Base wallet has not been imported.";
+      requestPreview.textContent += "\n\nStatus: created and confirmed by Turnkey";
+      submitSubOrgButton.textContent = "Sub-organization created";
+      submitSubOrgButton.disabled = true;
+    } catch (e) {
+      attestationStatus.textContent = "Creation was not confirmed: " + (e?.message || String(e)) +
+        "\nDo not retry repeatedly. Check the Turnkey parent organization first to avoid duplicate resources.";
+      submitSubOrgButton.disabled = false;
     }
   });
 
