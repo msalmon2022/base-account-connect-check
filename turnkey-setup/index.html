@@ -127,7 +127,7 @@
     try {
       const { data, error } = await supabase.functions.invoke("turnkey-provisioning-preflight", { body: {} });
       if (error) throw error;
-      status("Secure preflight response:\\n" + JSON.stringify(data, null, 2));
+      status("Secure preflight response:\n" + JSON.stringify(data, null, 2));
     } catch (e) {
       status("Preflight failed: " + (e?.message || String(e)), true);
     } finally {
@@ -209,7 +209,7 @@
         "Root quorum threshold: 1",
         "Initial wallet: none",
         "Status: prepared locally; not submitted"
-      ].join("\\n");
+      ].join("\n");
     } catch (e) {
       attestationStatus.textContent = "Passkey preparation failed: " + (e?.message || String(e));
     } finally {
@@ -223,7 +223,7 @@
       return;
     }
     const approved = window.confirm(
-      "FINAL CONFIRMATION\\n\\nCreate one Turnkey sub-organization under the verified parent?\\n\\nRoot user: your signed-in account\\nAuthentication: the passkey just created\\nRoot API keys: none\\nQuorum: 1\\nInitial wallet: none\\n\\nThis sends the attestation to Turnkey and creates the sub-organization. It does not import your existing Coinbase wallet or authorize transactions."
+      "FINAL CONFIRMATION\n\nCreate one Turnkey sub-organization under the verified parent?\n\nRoot user: your signed-in account\nAuthentication: the passkey just created\nRoot API keys: none\nQuorum: 1\nInitial wallet: none\n\nThis sends the attestation to Turnkey and creates the sub-organization. It does not import your existing Coinbase wallet or authorize transactions."
     );
     if (!approved) return;
     submitSubOrgButton.disabled = true;
@@ -244,14 +244,14 @@
       preparedPasskey = null;
       attestationStatus.textContent =
         "Turnkey confirmed sub-organization creation. ID: " + data.subOrganizationId +
-        "\\nRoot user ID: " + (data.rootUserIds?.[0] || "not returned") +
-        "\\nNo wallet was created. Your existing Coinbase/Base wallet has not been imported.";
-      requestPreview.textContent += "\\n\\nStatus: created and confirmed by Turnkey";
+        "\nRoot user ID: " + (data.rootUserIds?.[0] || "not returned") +
+        "\nNo wallet was created. Your existing Coinbase/Base wallet has not been imported.";
+      requestPreview.textContent += "\n\nStatus: created and confirmed by Turnkey";
       submitSubOrgButton.textContent = "Sub-organization created";
       submitSubOrgButton.disabled = true;
     } catch (e) {
       attestationStatus.textContent = "Creation was not confirmed: " + (e?.message || String(e)) +
-        "\\nDo not retry repeatedly. Check the Turnkey parent organization first to avoid duplicate resources.";
+        "\nDo not retry repeatedly. Check the Turnkey parent organization first to avoid duplicate resources.";
       submitSubOrgButton.disabled = false;
     }
   });
