@@ -33,6 +33,13 @@
     <div id="identity" class="status mono"></div>
     <p class="warning">The next check verifies your owner session and confirms that the server-side Turnkey secrets are present. It does not create a sub-organization, import a key, or authorize transactions.</p>
     <button id="signOut" class="secondary">Sign out</button>
+    <p class="warning">Passkey preparation is a separate step. It creates a passkey on this device and prepares a V8 request preview in this page only. It does not send the attestation to Turnkey or create any resources.</p>
+    <button id="createPasskey" class="secondary">Create device passkey & prepare V8 preview</button>
+    <div id="attestationPanel" class="hidden">
+      <div id="attestationStatus" class="status" role="status" aria-live="polite"></div>
+      <p class="small">The preview below is held only in this page's memory. It is not submitted. Refreshing the page clears it. Do not post the attestation publicly.</p>
+      <pre id="requestPreview" class="status mono"></pre>
+    </div>
   </div>
   <button id="runPreflight" disabled>Check secure setup — sign in first</button>
   <div id="status" class="status" role="status" aria-live="polite">Checking sign-in status…</div>
@@ -53,6 +60,18 @@
   const identity = document.getElementById("identity");
   const sendLink = document.getElementById("sendLink");
   const runPreflight = document.getElementById("runPreflight");
+  const createPasskeyButton = document.getElementById("createPasskey");
+  const attestationPanel = document.getElementById("attestationPanel");
+  const attestationStatus = document.getElementById("attestationStatus");
+  const requestPreview = document.getElementById("requestPreview");
+  const TURNKEY_PARENT_ORG_ID = "efca9736-cee8-46d6-a90d-a8e7c8338c9f";
+  const WEBAUTHN_RP_ID = "msalmon2022.github.io";
+
+  function base64UrlEncode(bytes) {
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
+  }
 
   function status(message, bad = false) {
     statusEl.textContent = message;
@@ -109,6 +128,74 @@
       status("Preflight failed: " + (e?.message || String(e)), true);
     } finally {
       button.disabled = false;
+    }
+  });
+
+  createPasskeyButton.addEventListener("click", async () => {
+    createPasskeyButton.disabled = true;
+    attestationPanel.classList.remove("hidden");
+    attestationStatus.textContent = "Preparing a passkey on this device…";
+    requestPreview.textContent = "";
+    try {
+      if (!window.isSecureContext || !window.PublicKeyCredential) {
+        throw new Error("This browser or page does not support WebAuthn passkeys in a secure context.");
+      }
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError || !user?.id || !user.email) {
+        throw new Error("A signed-in account with an email address is required.");
+      }
+
+      const challengeBytes = crypto.getRandomValues(new Uint8Array(32));
+      const authenticatorUserId = crypto.getRandomValues(new Uint8Array(32));
+      const { getWebAuthnAttestation } = await import("https://esm.sh/@turnkey/http@6.10.0?bundle");
+      const attestation = await getWebAuthnAttestation({
+        publicKey: {
+          rp: { id: WEBAUTHN_RP_ID, name: "Base Account Wallet" },
+          challenge: challengeBytes,
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          user: {
+            id: authenticatorUserId,
+            name: user.email,
+            displayName: user.email
+          },
+          authenticatorSelection: {
+            residentKey: "required",
+            requireResidentKey: true,
+            userVerification: "required"
+          },
+          timeout: 300000
+        }
+      });
+
+      const userName = user.email.split("@")[0] || "wallet-owner";
+      const requestDraft = {
+        type: "ACTIVITY_TYPE_CREATE_SUB_ORGANIZATION_V8",
+        timestampMs: String(Date.now()),
+        organizationId: TURNKEY_PARENT_ORG_ID,
+        parameters: {
+          subOrganizationName: "Base Account - " + userName,
+          rootUsers: [{
+            userName,
+            userEmail: user.email,
+            oauthProviders: [],
+            authenticators: [{
+              authenticatorName: "Primary passkey",
+              challenge: base64UrlEncode(challengeBytes),
+              attestation
+            }],
+            apiKeys: []
+          }],
+          rootQuorumThreshold: 1
+        }
+      };
+
+      attestationStatus.textContent =
+        "Passkey created on this device. Attestation captured. V8 request prepared locally only. No request was sent to Turnkey; no sub-organization or wallet was created.";
+      requestPreview.textContent = JSON.stringify(requestDraft, null, 2);
+    } catch (e) {
+      attestationStatus.textContent = "Passkey preparation failed: " + (e?.message || String(e));
+    } finally {
+      createPasskeyButton.disabled = false;
     }
   });
 
