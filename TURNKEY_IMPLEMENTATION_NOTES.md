@@ -86,3 +86,25 @@ These are hard prerequisites, not optional polish. A static mock button or front
 - Never put Turnkey API private keys in browser code or `NEXT_PUBLIC_*` variables.
 - Never enable arbitrary signing, arbitrary calldata, unrestricted approvals, exports, root changes, or policy changes for the automation actor.
 - No live transaction, approval, deposit, withdrawal, or recurring execution is authorized by this implementation work.
+
+
+## Owner sign-in surface added (December 6, 2026)
+A separate static page now exists at `turnkey-setup/index.html` on the isolated feature branch. It uses the Supabase project's public publishable key and pinned `@supabase/supabase-js@2.95.0` browser client to request email OTP sign-in with `shouldCreateUser: false`, then calls `auth.getUser()` to display the verified account UUID. The page does not create Turnkey resources, invoke provisioning, request wallet access, or handle private keys.
+
+Configured browser origin and WebAuthn RP ID:
+- Production GitHub Pages origin: `https://msalmon2022.github.io`
+- RP ID: `msalmon2022.github.io`
+- Page path after publication: `/base-account-connect-check/turnkey-setup/`
+
+Before this page can be used:
+1. The draft feature branch must be reviewed and deliberately merged/published; it is not live on GitHub Pages while it remains an unmerged draft PR.
+2. Add the exact page URL to Supabase Auth's allowed redirect URLs and confirm email OTP is enabled and SMTP delivery works.
+3. Owner must sign in and verify the displayed Supabase Auth user UUID. The backend must enforce that exact UUID using a server-only allowlist (for example `TURNKEY_OWNER_USER_ID`); email text supplied by the browser is never an authorization factor.
+4. Keep the provisioning Edge Function JWT verification enabled. It must independently validate the caller's user token and compare the verified `sub`/user ID to the owner allowlist before it can call Turnkey.
+5. Implement and test the Turnkey API request/attestation lifecycle before adding a live create-sub-org button. Do not configure Turnkey secrets or create the sub-org until the endpoint is reviewed and the user explicitly authorizes that creation.
+
+Supabase docs used for the auth boundary:
+- https://supabase.com/docs/guides/functions/auth-headers
+- https://supabase.com/docs/guides/functions/auth-legacy-jwt
+
+The Supabase Edge Functions JWT platform check accepts a valid Supabase user JWT in `Authorization: Bearer ...`; a publishable key belongs in `apikey`, not in the bearer header. The function must keep `verify_jwt: true`. The function handler should also call Auth `getUser(token)` and compare the verified user ID against the server-side owner allowlist as defense in depth.
