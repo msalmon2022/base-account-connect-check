@@ -55,6 +55,31 @@ Policy engine overview: https://www.turnkey.com/policy-engine
 - [ ] Review exact Morpho/Spark Base contract addresses, selectors, assets, spend limits, and policy predicates before creating any automation user.
 - [ ] Test with a separate test wallet and read-only/simulation first. No live signing or recurring automation until separately approved.
 
+
+## Current SDK verification (December 2026)
+The official Turnkey SDK source confirms that the browser passkey helper is exported as `getWebAuthnAttestation` from `@turnkey/http`. It accepts standard WebAuthn `CredentialCreationOptions` and returns Turnkey's normalized attestation fields. Turnkey's own SDK example generates a cryptographically random challenge and authenticator user ID, then supplies an RP ID, RP name, ES256 credential parameters, and resident-key settings.
+
+References:
+- https://github.com/tkhq/sdk/blob/main/packages/http/src/webauthn.ts
+- https://github.com/tkhq/sdk/blob/main/examples/authentication/with-wallet-stamper/src/lib/turnkey.ts
+- https://docs-six-beta.vercel.app/embedded-wallets/sub-organizations-as-wallets
+
+The V8 create-sub-organization API requires a rootUsers array, including authenticator attestation, and allows the wallet object to be omitted. Therefore the correct intended request creates a passkey-rooted sub-org without creating a replacement wallet. The initial create-sub-org activity still must be stamped by a parent-organization API credential on a trusted server.
+
+## Why no runnable passkey page or Edge Function is committed yet
+A WebAuthn attestation is cryptographically bound to the website's relying-party ID (RP ID) and origin. We must select the exact production app origin/RP ID and ensure it is supported/configured in Turnkey before generating a passkey. The current repository's existing page is a read-only checker, not an authenticated application; adding a passkey button to it without a real, owner-authenticated provisioning endpoint would produce an attestation that cannot safely complete onboarding.
+
+The backend also needs an authenticated owner identity and a server-only parent API private key. The user has not supplied a verified app origin/RP ID or configured the private key in a server-side secret store. The private key must not be sent in chat or committed to GitHub. No credentials are requested by this file.
+
+**Required before coding the live onboarding surface:**
+1. Confirm the production origin and RP ID to bind the passkey to.
+2. Establish how the owner is authenticated to the provisioning endpoint (existing Supabase Auth identity or a separately designed secure owner-auth mechanism). Do not treat a public page or an unverified request as owner authorization.
+3. Only after the endpoint is implemented and reviewed, add the parent Turnkey API key as a server-side secret with an exact documented secret name.
+4. Build the browser passkey ceremony and backend request against the same RP ID; return only sub-org metadata.
+5. Test the full flow in a non-production Turnkey organization before using the real parent organization.
+
+These are hard prerequisites, not optional polish. A static mock button or frontend-only implementation would falsely imply that a sub-org can be created and would not securely preserve your passkey-root authority.
+
 ## Security invariants
 - Never ask the user to paste or upload a private key, seed phrase, recovery phrase, or API private key.
 - Never commit credentials or secrets to this repository.
