@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Turnkey Wallet Setup — Owner Sign-in</title>
+  <style>
+    :root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;background:#0b1020;color:#eef2ff}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
+    main{width:min(100%,560px);background:#141c31;border:1px solid #34415f;border-radius:18px;padding:28px;box-shadow:0 18px 60px #0006}
+    h1{font-size:1.55rem;margin:0 0 10px}p{color:#bdc8df;line-height:1.55}
+    label{display:block;margin:20px 0 7px;color:#dce5fa;font-weight:600}
+    input{width:100%;padding:13px 14px;border-radius:10px;border:1px solid #52617f;background:#0b1327;color:white;font-size:1rem}
+    button{width:100%;padding:13px 16px;border:0;border-radius:10px;background:#9db8ff;color:#101a32;font-weight:750;font-size:1rem;cursor:pointer;margin-top:14px}
+    button.secondary{background:#283653;color:#e5edff}button:disabled{opacity:.55;cursor:not-allowed}
+    .status{margin-top:18px;padding:14px;border-radius:10px;background:#0b1327;border:1px solid #34415f;white-space:pre-wrap;overflow-wrap:anywhere}
+    .small{font-size:.88rem;color:#9eacc8}.warning{border-left:3px solid #e3b65c;padding-left:12px}
+    .hidden{display:none}.mono{font-family:ui-monospace,SFMono-Regular,monospace;font-size:.88rem}
+  </style>
+</head>
+<body>
+<main>
+  <h1>Turnkey wallet setup</h1>
+  <p>This page uses Supabase email sign-in to authenticate the owner before any wallet provisioning. It does not request a wallet connection, seed phrase, private key, signature, approval, or transaction.</p>
+  <div id="signedOut">
+    <label for="email">Your authorized account email</label>
+    <input id="email" type="email" autocomplete="email" placeholder="you@example.com" required>
+    <button id="sendLink">Send secure sign-in link</button>
+  </div>
+  <div id="signedIn" class="hidden">
+    <p><strong>Authenticated Supabase account</strong></p>
+    <div id="identity" class="status mono"></div>
+    <p class="warning">Authentication is working, but Turnkey provisioning is not enabled yet. Do not import a key or approve a transaction from this page.</p>
+    <button id="signOut" class="secondary">Sign out</button>
+  </div>
+  <div id="status" class="status" role="status" aria-live="polite">Checking sign-in status…</div>
+  <p class="small">Origin: https://msalmon2022.github.io<br>Passkey RP ID: msalmon2022.github.io<br>Existing Coinbase address remains unchanged: <span class="mono">0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</span></p>
+</main>
+<script type="module">
+  import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.0";
+
+  const SUPABASE_URL = "https://hqedkxjrovvnrpuabwni.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_TrcNEYtLCd5V6KnfT6BCRA_piaJDdqO";
+  const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  });
+
+  const statusEl = document.getElementById("status");
+  const signedOut = document.getElementById("signedOut");
+  const signedIn = document.getElementById("signedIn");
+  const identity = document.getElementById("identity");
+  const sendLink = document.getElementById("sendLink");
+
+  function status(message, bad = false) {
+    statusEl.textContent = message;
+    statusEl.style.borderColor = bad ? "#b85a68" : "#34415f";
+  }
+
+  async function renderSession() {
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user) {
+      signedOut.classList.remove("hidden");
+      signedIn.classList.add("hidden");
+      status("Not signed in. Enter the email already authorized for this Supabase project.");
+      return;
+    }
+    signedOut.classList.add("hidden");
+    signedIn.classList.remove("hidden");
+    identity.textContent = "User ID: " + data.user.id + "\nEmail: " + (data.user.email || "not provided");
+    status("Supabase verified your active user session. No Turnkey resources have been created.");
+  }
+
+  sendLink.addEventListener("click", async () => {
+    const email = document.getElementById("email").value.trim();
+    if (!email) { status("Enter your authorized email address.", true); return; }
+    sendLink.disabled = true;
+    status("Requesting a one-time sign-in link…");
+    try {
+      const redirectTo = window.location.origin + window.location.pathname;
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: { emailRedirectTo: redirectTo, shouldCreateUser: false }
+      });
+      if (error) throw error;
+      status("If this email is an existing account and email sign-in is enabled, a sign-in link has been sent. Open it on this device, then return here.");
+    } catch (e) {
+      status("Sign-in request failed: " + (e?.message || String(e)), true);
+    } finally {
+      sendLink.disabled = false;
+    }
+  });
+
+  document.getElementById("signOut").addEventListener("click", async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) status("Sign-out failed: " + error.message, true);
+    else await renderSession();
+  });
+
+  supabase.auth.onAuthStateChange((_event, _session) => { renderSession(); });
+  await renderSession();
+</script>
+</body>
+</html>
