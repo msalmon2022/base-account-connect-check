@@ -64,6 +64,17 @@
     <div class="label">App subaccount status</div>
     <div class="value" id="subAccountResult">Not checked. Creating an empty app subaccount does not fund it or grant spending permission.</div>
   </section>
+  
+  <section class="panel" id="providerDiagnostic">
+    <div class="label">Independent wallet provider diagnostic</div>
+    <p>Compare the Base Account SDK with the browser wallet provider. These checks only request public account addresses.</p>
+    <button id="checkBaseProvider" type="button">Check Base Account SDK</button>
+    <button id="checkInjectedProvider" class="secondary" type="button">Check Browser Wallet Provider</button>
+    <div class="value" id="baseProviderResult">Base SDK: not checked.</div>
+    <div class="value" id="injectedProviderResult">Browser provider: not checked.</div>
+    <div class="value" id="providerComparison">Run both checks to compare.</div>
+  </section>
+
   <div class="notice">
     <p><strong>Safety:</strong> Balance and vault checks only read public blockchain data. The optional app-subaccount creation asks Coinbase Wallet to create an empty app-specific account. It does not fund that account, request spend permissions, approve tokens, or transfer funds. Do not approve any prompt that requests token spending or a transfer.</p>
     <p>Never share your recovery phrase or private keys. If a wallet prompt asks you to sign, approve, or send anything, cancel it.</p>
@@ -387,5 +398,51 @@ auditButton.addEventListener("click", async () => {
   } finally { auditButton.disabled = false; }
 });
 </script>
+
+<script type="module">
+(() => {
+  const expected = "0x49730bde4d92d24c7b25fb03bc47c6593605789";
+  let baseAddress = "", injectedAddress = "";
+  const baseOut = document.getElementById("baseProviderResult");
+  const injectedOut = document.getElementById("injectedProviderResult");
+  const compareOut = document.getElementById("providerComparison");
+  function show(el, address, error) {
+    el.textContent = error || address || "No account returned.";
+    el.className = "value " + (address ? (address.toLowerCase() === expected ? "good" : "warn") : "bad");
+  }
+  function compare() {
+    if (!baseAddress || !injectedAddress) {
+      compareOut.textContent = "Run both checks. The browser provider may not be available in every browser.";
+      return;
+    }
+    compareOut.textContent = baseAddress.toLowerCase() === injectedAddress.toLowerCase()
+      ? "Both providers returned the same address."
+      : "DIFFERENT ADDRESSES: the SDK and browser provider are returning different accounts.";
+  }
+  document.getElementById("checkBaseProvider").addEventListener("click", async () => {
+    baseOut.textContent = "Connecting…";
+    try {
+      const { createBaseAccountSDK } = await import("https://esm.sh/@base-org/account");
+      const sdk = createBaseAccountSDK({ appName: "Wallet Address Verification" });
+      const accounts = await sdk.getProvider().request({ method: "eth_requestAccounts" });
+      baseAddress = Array.isArray(accounts) && accounts.length ? String(accounts[0]) : "";
+      show(baseOut, baseAddress, baseAddress ? "" : "No account returned by Base Account SDK.");
+    } catch (e) { show(baseOut, "", String(e?.message || e)); }
+    compare();
+  });
+  document.getElementById("checkInjectedProvider").addEventListener("click", async () => {
+    injectedOut.textContent = "Checking…";
+    try {
+      const p = window.ethereum;
+      if (!p) { show(injectedOut, "", "No injected browser wallet provider detected in this browser."); return; }
+      const accounts = await p.request({ method: "eth_requestAccounts" });
+      injectedAddress = Array.isArray(accounts) && accounts.length ? String(accounts[0]) : "";
+      show(injectedOut, injectedAddress, injectedAddress ? "" : "No account returned by browser provider.");
+    } catch (e) { show(injectedOut, "", String(e?.message || e)); }
+    compare();
+  });
+})();
+</script>
+
 </body>
 </html>
