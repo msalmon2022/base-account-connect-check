@@ -75,6 +75,17 @@
     <div class="value" id="providerComparison">Run both checks to compare.</div>
   </section>
 
+
+  <section class="panel" id="turnkeyOwnerIntegration">
+    <div class="label">Turnkey signer integration</div>
+    <p>Add the existing Turnkey signer as an additional owner of the existing Coinbase Smart Wallet. This does not create a wallet, move funds, approve tokens, or grant a spending allowance.</p>
+    <div class="value">Coinbase Smart Wallet: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
+    <div class="value">Existing Turnkey signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
+    <button id="turnkeyCheckOwner" class="secondary" type="button">Check existing owner status</button>
+    <button id="turnkeyAddOwner" type="button" disabled>Add Turnkey signer as wallet owner</button>
+    <div class="value" id="turnkeyOwnerStatus">Not checked yet.</div>
+  </section>
+
   <div class="notice">
     <p><strong>Safety:</strong> Balance and vault checks only read public blockchain data. The optional app-subaccount creation asks Coinbase Wallet to create an empty app-specific account. It does not fund that account, request spend permissions, approve tokens, or transfer funds. Do not approve any prompt that requests token spending or a transfer.</p>
     <p>Never share your recovery phrase or private keys. If a wallet prompt asks you to sign, approve, or send anything, cancel it.</p>
@@ -445,6 +456,95 @@ auditButton.addEventListener("click", async () => {
       show(injectedOut, injectedAddress, injectedAddress ? "" : "No account returned by browser provider.");
     } catch (e) { show(injectedOut, "", String(e?.message || e)); }
     compare();
+  });
+})();
+</script>
+
+
+<script type="module">
+(() => {
+  const WALLET = "0x49730Bde4D92d24C7b25Fb03bcB47c6593605789";
+  const TURNKEY_OWNER = "0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA";
+  const BASE = "0x2105";
+  const READ_SELECTOR = "0xa2e1a8d8";
+  const ADD_SELECTOR = "0x0f0f3f24";
+  const status = document.getElementById("turnkeyOwnerStatus");
+  const checkButton = document.getElementById("turnkeyCheckOwner");
+  const addButton = document.getElementById("turnkeyAddOwner");
+  let walletProvider = null;
+  let ownerPresent = null;
+  const setStatus = (message, kind="") => {
+    status.textContent = message;
+    status.className = "value " + kind;
+  };
+  const arg = TURNKEY_OWNER.slice(2).toLowerCase().padStart(64,"0");
+  async function getConnectedWallet() {
+    const p = window.ethereum;
+    if (!p || typeof p.request !== "function") throw new Error("Coinbase Wallet provider is not available in this browser.");
+    const accounts = await p.request({method:"eth_requestAccounts"});
+    if (!Array.isArray(accounts) || !accounts.length) throw new Error("No wallet account was returned.");
+    if (String(accounts[0]).toLowerCase() !== WALLET.toLowerCase()) throw new Error("Connected account does not match the existing Coinbase Smart Wallet address. No transaction was sent.");
+    const chain = String(await p.request({method:"eth_chainId"})).toLowerCase();
+    if (chain !== BASE) throw new Error("Switch Coinbase Wallet to Base Mainnet (8453). No transaction was sent.");
+    walletProvider = p;
+    return p;
+  }
+  async function checkOwner() {
+    const p = await getConnectedWallet();
+    const raw = await p.request({method:"eth_call",params:[{to:WALLET,data:READ_SELECTOR+arg},"latest"]});
+    if (typeof raw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(raw)) throw new Error("The wallet returned an unexpected owner-status response.");
+    ownerPresent = BigInt(raw) !== 0n;
+    addButton.disabled = ownerPresent;
+    setStatus(ownerPresent
+      ? "INTEGRATED: Turnkey signer is already an owner of this Coinbase Smart Wallet. No transaction needed."
+      : "Not integrated yet. The existing Turnkey signer is not currently listed as an owner. The add-owner action is ready; it requires your Coinbase Wallet approval.",
+      ownerPresent ? "good" : "warn");
+    return ownerPresent;
+  }
+  checkButton.addEventListener("click", async () => {
+    checkButton.disabled = true;
+    addButton.disabled = true;
+    setStatus("Checking the existing wallet's owner registry…");
+    try { await checkOwner(); }
+    catch(e) { setStatus("Owner check failed: "+(e?.message||String(e)),"bad"); }
+    finally { checkButton.disabled = false; }
+  });
+  addButton.addEventListener("click", async () => {
+    addButton.disabled = true;
+    try {
+      const p = await getConnectedWallet();
+      const already = await checkOwner();
+      if (already) return;
+      const confirmed = window.confirm(
+        "Add the existing Turnkey signer address\n"+TURNKEY_OWNER+
+        "\nas an additional owner of Coinbase Smart Wallet\n"+WALLET+
+        "\non Base Mainnet? This is an owner-management transaction. It does not transfer funds or grant token allowances. Continue only if the Coinbase Wallet confirmation shows this wallet-owner update."
+      );
+      if (!confirmed) { setStatus("Cancelled. No transaction was sent.","warn"); return; }
+      const calldata = ADD_SELECTOR + arg;
+      setStatus("Waiting for your Coinbase Wallet approval. Review the owner-update transaction in the wallet.");
+      const txHash = await p.request({method:"eth_sendTransaction",params:[{from:WALLET,to:WALLET,value:"0x0",data:calldata,chainId:BASE}]});
+      setStatus("Transaction submitted: "+txHash+"\nWaiting for Base confirmation…","warn");
+      let receipt = null;
+      for (let i=0;i<90;i++) {
+        receipt = await p.request({method:"eth_getTransactionReceipt",params:[txHash]});
+        if (receipt) break;
+        await new Promise(resolve=>setTimeout(resolve,2000));
+      }
+      if (!receipt) {
+        setStatus("Transaction submitted but confirmation is still pending. Check it on BaseScan: https://basescan.org/tx/"+txHash,"warn");
+        return;
+      }
+      if (receipt.status !== "0x1") {
+        setStatus("The owner-update transaction reverted. No owner was added. BaseScan: https://basescan.org/tx/"+txHash,"bad");
+        return;
+      }
+      const verified = await checkOwner();
+      setStatus((verified ? "SUCCESS: Turnkey signer is now confirmed as a Coinbase Smart Wallet owner.\n" : "Transaction confirmed, but the owner registry did not yet return true.\n")+
+        "Transaction: https://basescan.org/tx/"+txHash, verified ? "good" : "warn");
+    } catch(e) {
+      setStatus("Integration action did not complete: "+(e?.message||String(e))+"\nNo private key was requested by this page.","bad");
+    } finally { addButton.disabled = ownerPresent === true; }
   });
 })();
 </script>
