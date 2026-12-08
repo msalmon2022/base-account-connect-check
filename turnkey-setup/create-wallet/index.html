@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Create Turnkey Ethereum Wallet</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#0b1020;color:#eef2ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:22px}
+main{width:min(100%,620px);background:#141c31;border:1px solid #34415f;border-radius:18px;padding:26px;box-shadow:0 18px 60px #0006}
+h1{font-size:1.5rem;margin:0 0 12px}p{color:#bdc8df;line-height:1.55}
+button{width:100%;padding:14px;border:0;border-radius:10px;background:#9db8ff;color:#101a32;font-weight:750;font-size:1rem;cursor:pointer;margin-top:14px}
+button:disabled{opacity:.55;cursor:not-allowed}.status{margin-top:18px;padding:14px;border-radius:10px;background:#0b1327;border:1px solid #34415f;white-space:pre-wrap;overflow-wrap:anywhere}
+.small{font-size:.88rem;color:#9eacc8}.warning{border-left:3px solid #e3b65c;padding-left:12px}.mono{font-family:ui-monospace,monospace;font-size:.88rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Create your Turnkey Ethereum wallet</h1>
+<p>This creates a <strong>new Ethereum signing account</strong> inside your existing Turnkey sub-organization using your registered passkey. It does not import, change, or move your Coinbase/Base wallet, and it does not send a blockchain transaction.</p>
+<p class="warning">The new address will be a separate wallet controlled by your Turnkey passkey. Do not share recovery phrases or private keys. This page never requests them.</p>
+<div class="status mono">Sub-organization ID:
+56ee14bc-1fe8-4548-99a5-519e56230a02
+
+Wallet name: Base Account Turnkey Signer
+Network: Ethereum address format (can be used on Base)
+Derivation path: m/44'/60'/0'/0/0
+Existing Coinbase address remains unchanged:
+0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
+<button id="create">Check existing wallets and create one Ethereum account</button>
+<div id="status" class="status" role="status" aria-live="polite">Ready. Your passkey will be requested to authorize the wallet creation.</div>
+</main>
+<script type="module">
+const SUB_ORG_ID = "56ee14bc-1fe8-4548-99a5-519e56230a02";
+const RP_ID = "msalmon2022.github.io";
+const button = document.getElementById("create");
+const statusEl = document.getElementById("status");
+function show(message, bad = false) {
+  statusEl.textContent = message;
+  statusEl.style.borderColor = bad ? "#b85a68" : "#34415f";
+}
+button.addEventListener("click", async () => {
+  if (button.disabled) return;
+  const approved = window.confirm(
+    "Create one new Ethereum wallet inside your Turnkey sub-organization?\n\nThis creates a new signing key controlled by your registered Turnkey passkey. It does not import or modify your Coinbase wallet and does not send funds or submit a blockchain transaction."
+  );
+  if (!approved) return;
+  button.disabled = true;
+  show("Loading Turnkey's passkey authentication client…");
+  try {
+    if (!window.isSecureContext || !window.PublicKeyCredential) {
+      throw new Error("This browser does not support passkeys in a secure context.");
+    }
+    const [{ TurnkeyClient }, { WebauthnStamper }] = await Promise.all([
+      import("https://esm.sh/@turnkey/http@6.10.0?bundle"),
+      import("https://esm.sh/@turnkey/webauthn-stamper@0.6.0?bundle")
+    ]);
+    const stamper = new WebauthnStamper({ rpId: RP_ID });
+    const client = new TurnkeyClient({ baseUrl: "https://api.turnkey.com" }, stamper);
+
+    show("Checking the sub-organization for an existing wallet. Your device may ask you to use your Turnkey passkey…");
+    const existing = await client.getWallets({ organizationId: SUB_ORG_ID });
+    const wallets = Array.isArray(existing?.wallets) ? existing.wallets : null;
+    if (!wallets) {
+      throw new Error("Turnkey returned an unexpected wallet-list response. No wallet was created. Response keys: " + Object.keys(existing || {}).join(", "));
+    }
+    if (wallets.length > 0) {
+      const summary = wallets.map(w => (w.walletName || w.name || "Wallet") + " — " + (w.walletId || w.id || "ID not returned")).join("\n");
+      show("A wallet already exists in this sub-organization, so I did not create another one:\n" + summary);
+      return;
+    }
+
+    show("No wallet exists. Approve the Turnkey wallet-creation request with your registered passkey…");
+    const response = await client.createWallet({
+      type: "ACTIVITY_TYPE_CREATE_WALLET",
+      organizationId: SUB_ORG_ID,
+      timestampMs: String(Date.now()),
+      parameters: {
+        walletName: "Base Account Turnkey Signer",
+        accounts: [{
+          curve: "CURVE_SECP256K1",
+          pathFormat: "PATH_FORMAT_BIP32",
+          path: "m/44'/60'/0'/0/0",
+          addressFormat: "ADDRESS_FORMAT_ETHEREUM"
+        }]
+      }
+    });
+    const result = response?.activity?.result?.createWalletResult;
+    const addresses = result?.addresses;
+    const walletId = result?.walletId;
+    if (!Array.isArray(addresses) || addresses.length < 1 || !walletId) {
+      show("Turnkey returned a response, but it did not include a confirmed wallet ID and Ethereum address. Do not retry yet. Check the Turnkey activity in your dashboard. Response status: " + (response?.activity?.status || "not returned"), true);
+      return;
+    }
+    show("Turnkey returned the new wallet details.\n\nWallet ID: " + walletId + "\nEthereum address: " + addresses[0] + "\nActivity status: " + (response?.activity?.status || "not returned") + "\n\nNo funds were moved and no blockchain transaction was sent. Keep this address separate from your Coinbase wallet until we verify it.");
+    button.textContent = "Wallet creation response received";
+  } catch (error) {
+    show("Wallet creation was not confirmed.\n\n" + (error?.message || String(error)) + "\n\nDo not repeatedly retry. Check Turnkey activity history first to make sure no wallet was created.", true);
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
