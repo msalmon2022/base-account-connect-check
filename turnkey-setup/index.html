@@ -97,11 +97,16 @@ $("prepareImport").addEventListener("click",async()=>{
    iframeUrl:"https://import.turnkey.com",
    iframeElementId:"turnkey-import-frame"
   });
-  let iframePublicKey=iframeClient?.iframePublicKey||null;
+  // Read the key from the underlying iframe stamper, which owns the MessageChannel handshake.
+  // The SDK wrapper's copied iframePublicKey property can be stale in some browser bundles.
+  const stamper=iframeClient?.config?.stamper||iframeClient?.stamper||null;
+  let iframePublicKey=null;
+  if(typeof stamper?.publicKey==="function") iframePublicKey=stamper.publicKey();
+  if(!iframePublicKey) iframePublicKey=stamper?.iframePublicKey||iframeClient?.iframePublicKey||null;
   if(!iframePublicKey&&typeof iframeClient?.getEmbeddedPublicKey==="function"){
    iframePublicKey=await iframeClient.getEmbeddedPublicKey();
   }
-  if(!iframePublicKey)throw new Error("The Turnkey frame loaded but did not complete its secure public-key handshake. No key was read or imported. Frame count: "+host.querySelectorAll("iframe").length);
+  if(!iframePublicKey)throw new Error("Turnkey iframe handshake did not return PUBLIC_KEY_READY. The iframe loaded, but its secure channel is not ready. No key was read or imported. Frame count: "+host.querySelectorAll("iframe").length);
   status("Step 4 of 4 — authorizing the secure frame with a short-lived session…");
   const session=await passkeyClient.createPasskeySession(TURNKEY_USER_ID,iframePublicKey,"3600",SUB_ORG_ID);
   if(!session?.credentialBundle)throw new Error("Turnkey did not return the short-lived session bundle.");
