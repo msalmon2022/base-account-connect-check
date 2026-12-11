@@ -44,7 +44,7 @@ button.secondary{background:#283653;color:#e5edff}button:disabled{opacity:.55;cu
 <script type="module">
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.0";
 import { Turnkey, TurnkeyIframeClient } from "https://esm.sh/@turnkey/sdk-browser@1.11.1?bundle";
-import { IframeStamper } from "https://esm.sh/@turnkey/iframe-stamper@2.1.0?bundle";
+import { IframeStamper } from "https://esm.sh/@turnkey/iframe-stamper@2.11.1?bundle";
 const SUPABASE_URL="https://hqedkxjrovvnrpuabwni.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY="sb_publishable_TrcNEYtLCd5V6KnfT6BCRA_piaJDdqO";
 const SUB_ORG_ID="56ee14bc-1fe8-4548-99a5-519e56230a02";
@@ -112,7 +112,11 @@ $("prepareImport").addEventListener("click",async()=>{
    iframeStamper=null;
    throw handshakeError;
   }
-  if(!iframePublicKey)throw new Error("Turnkey import frame returned an empty PUBLIC_KEY_READY value.");
+  if(!iframePublicKey){
+   // Ask the live frame for its current ephemeral public key as a compatibility fallback.
+   iframePublicKey=await iframeStamper.getEmbeddedPublicKey();
+  }
+  if(!iframePublicKey)throw new Error("Turnkey import frame sent PUBLIC_KEY_READY without a usable public key, and its live key query also returned empty. This points to a frame/protocol response issue, not a private-key import failure.");
   iframeClient=new TurnkeyIframeClient({
    stamper:iframeStamper,
    apiBaseUrl:"https://api.turnkey.com",
