@@ -43,7 +43,8 @@ button.secondary{background:#283653;color:#e5edff}button:disabled{opacity:.55;cu
 </main>
 <script type="module">
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.0";
-import { Turnkey } from "https://esm.sh/@turnkey/sdk-browser@1.11.1?bundle";
+import { Turnkey, TurnkeyIframeClient } from "https://esm.sh/@turnkey/sdk-browser@1.11.1?bundle";
+import { IframeStamper } from "https://esm.sh/@turnkey/iframe-stamper@2.1.0?bundle";
 const SUPABASE_URL="https://hqedkxjrovvnrpuabwni.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY="sb_publishable_TrcNEYtLCd5V6KnfT6BCRA_piaJDdqO";
 const SUB_ORG_ID="56ee14bc-1fe8-4548-99a5-519e56230a02";
@@ -53,6 +54,7 @@ const RP_ID="msalmon2022.github.io";
 const supabase=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const $=id=>document.getElementById(id);
 let iframeClient=null;
+let iframeStamper=null;
 let importReady=false;
 let importInProgress=false;
 function status(message,bad=false){$("status").textContent=message;$("status").style.borderColor=bad?"#b85a68":"#34415f";}
@@ -81,7 +83,7 @@ $("prepareImport").addEventListener("click",async()=>{
  $("completeImport").disabled=true;
  $("iframeHost").classList.remove("hidden");
  $("iframeHost").replaceChildren();
- iframeClient=null;importReady=false;
+ iframeClient=null;iframeStamper=null;importReady=false;
  status("Step 1 of 4 — verifying the existing Supabase owner session…");
  try{
   const {data:{user},error}=await supabase.auth.getUser();
@@ -92,21 +94,30 @@ $("prepareImport").addEventListener("click",async()=>{
   await passkeyClient.login({organizationId:SUB_ORG_ID});
   status("Step 3 of 4 — opening Turnkey’s secure import frame. Keep this page open.");
   const host=$("iframeHost");
-  iframeClient=await turnkey.iframeClient({
+  // Initialize the Turnkey MessageChannel directly. init() resolves with the exact
+  // PUBLIC_KEY_READY value; this avoids relying on a wrapper's copied/stale property.
+  iframeStamper=new IframeStamper({
    iframeContainer:host,
    iframeUrl:"https://import.turnkey.com",
    iframeElementId:"turnkey-import-frame"
   });
-  // Read the key from the underlying iframe stamper, which owns the MessageChannel handshake.
-  // The SDK wrapper's copied iframePublicKey property can be stale in some browser bundles.
-  const stamper=iframeClient?.config?.stamper||iframeClient?.stamper||null;
-  let iframePublicKey=null;
-  if(typeof stamper?.publicKey==="function") iframePublicKey=stamper.publicKey();
-  if(!iframePublicKey) iframePublicKey=stamper?.iframePublicKey||iframeClient?.iframePublicKey||null;
-  if(!iframePublicKey&&typeof iframeClient?.getEmbeddedPublicKey==="function"){
-   iframePublicKey=await iframeClient.getEmbeddedPublicKey();
+  let iframePublicKey;
+  try{
+   iframePublicKey=await Promise.race([
+    iframeStamper.init(),
+    new Promise((_,reject)=>setTimeout(()=>reject(new Error("Timed out waiting 15 seconds for Turnkey import frame PUBLIC_KEY_READY.")),15000))
+   ]);
+  }catch(handshakeError){
+   iframeStamper.clear();
+   iframeStamper=null;
+   throw handshakeError;
   }
-  if(!iframePublicKey)throw new Error("Turnkey iframe handshake did not return PUBLIC_KEY_READY. The iframe loaded, but its secure channel is not ready. No key was read or imported. Frame count: "+host.querySelectorAll("iframe").length);
+  if(!iframePublicKey)throw new Error("Turnkey import frame returned an empty PUBLIC_KEY_READY value.");
+  iframeClient=new TurnkeyIframeClient({
+   stamper:iframeStamper,
+   apiBaseUrl:"https://api.turnkey.com",
+   organizationId:SUB_ORG_ID
+  });
   status("Step 4 of 4 — authorizing the secure frame with a short-lived session…");
   const session=await passkeyClient.createPasskeySession(TURNKEY_USER_ID,iframePublicKey,"3600",SUB_ORG_ID);
   if(!session?.credentialBundle)throw new Error("Turnkey did not return the short-lived session bundle.");
