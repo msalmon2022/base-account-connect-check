@@ -37,6 +37,7 @@ button.secondary{background:#283653;color:#e5edff}button:disabled{opacity:.55;cu
 <button id="completeImport" class="hidden" disabled>Import encrypted key into existing Turnkey sub-organization</button>
 </div>
 <div id="status" class="status" role="status" aria-live="polite">Checking sign-in status…</div>
+<div id="diagnostics" class="status mono hidden" aria-live="polite"></div>
 <div id="walletStatus" class="status" role="status" aria-live="polite">Existing sub-organization inspection has not run.</div>
 <button id="inspect" class="secondary" disabled>Inspect existing sub-organization</button>
 <p class="small">Existing Turnkey sub-organization: <span class="mono">56ee14bc-1fe8-4548-99a5-519e56230a02</span><br>Turnkey user: <span class="mono">2b3429b0-38bf-42c5-9856-0d88a0b78d9a</span><br>Required Coinbase address: <span class="mono">0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</span><br>Network: Base Mainnet (8453)</p>
@@ -58,6 +59,18 @@ let iframeStamper=null;
 let importReady=false;
 let importInProgress=false;
 function status(message,bad=false){$("status").textContent=message;$("status").style.borderColor=bad?"#b85a68":"#34415f";}
+function showDiagnostics(lines){
+ const panel=$("diagnostics");
+ panel.classList.remove("hidden");
+ panel.textContent="SAFE FRAME DIAGNOSTICS (no keys or secrets)\\n"+lines.join("\\n");
+}
+function valueShape(value){
+ if(value===null)return "null";
+ if(value===undefined)return "undefined";
+ if(typeof value==="string")return "string length="+value.length;
+ if(typeof value==="object")return "object keys="+Object.keys(value).slice(0,12).join(",");
+ return typeof value;
+}
 async function renderSession(){
  const {data,error}=await supabase.auth.getUser();
  if(error||!data.user){$("signedOut").classList.remove("hidden");$("signedIn").classList.add("hidden");$("inspect").disabled=true;status("Not signed in. Use the authorized Supabase owner email.");return;}
@@ -101,6 +114,37 @@ $("prepareImport").addEventListener("click",async()=>{
    iframeUrl:"https://import.turnkey.com",
    iframeElementId:"turnkey-import-frame"
   });
+  const frameDiag=[];
+  const frame=iframeStamper.iframe;
+  frame.addEventListener("load",()=>frameDiag.push("iframe load event: yes"));
+  frame.addEventListener("error",()=>frameDiag.push("iframe element error event: yes"));
+  frameDiag.push("iframe src: "+frame.src);
+  frameDiag.push("iframe origin: "+new URL(frame.src).origin);
+  frameDiag.push("secure context: "+String(window.isSecureContext));
+  frameDiag.push("parent origin: "+location.origin);
+  frameDiag.push("iframe sandbox: "+(frame.getAttribute("sandbox")||"(none)"));
+  frameDiag.push("browser supports MessageChannel: "+String(typeof MessageChannel!=="undefined"));
+  // Observe only message metadata. Never display or retain public-key contents, bundles,
+  // passkey material, or private-key data. The SDK still receives the original event.
+  const port=iframeStamper.messageChannel.port1;
+  let assignedHandler=null;
+  Object.defineProperty(port,"onmessage",{
+   configurable:true,
+   get(){return assignedHandler;},
+   set(handler){
+    assignedHandler=handler;
+    if(typeof handler==="function"){
+     port.addEventListener("message",event=>{
+      const data=event.data||{};
+      const kind=String(data.type||"(missing type)");
+      const meta="channel event: type="+kind+", value="+valueShape(data.value)+", requestId="+(data.requestId?"present":"absent");
+      if(kind==="PUBLIC_KEY_READY"||kind==="ERROR")frameDiag.push(meta);
+      showDiagnostics(frameDiag);
+     });
+     port.start();
+    }
+   }
+  });
   let iframePublicKey;
   try{
    iframePublicKey=await Promise.race([
@@ -108,15 +152,32 @@ $("prepareImport").addEventListener("click",async()=>{
     new Promise((_,reject)=>setTimeout(()=>reject(new Error("Timed out waiting 15 seconds for Turnkey import frame PUBLIC_KEY_READY.")),15000))
    ]);
   }catch(handshakeError){
+   frameDiag.push("init result: rejected — "+(handshakeError?.message||String(handshakeError)));
+   frameDiag.push("iframe connected in DOM: "+String(frame.isConnected));
+   frameDiag.push("iframe document access: intentionally not inspected (cross-origin)");
+   showDiagnostics(frameDiag);
    iframeStamper.clear();
    iframeStamper=null;
    throw handshakeError;
   }
+  frameDiag.push("init resolved value: "+valueShape(iframePublicKey));
+  frameDiag.push("stamper publicKey(): "+valueShape(iframeStamper.publicKey()));
+  showDiagnostics(frameDiag);
   if(!iframePublicKey){
-   // Ask the live frame for its current ephemeral public key as a compatibility fallback.
-   iframePublicKey=await iframeStamper.getEmbeddedPublicKey();
+   frameDiag.push("fallback query: requesting GET_EMBEDDED_PUBLIC_KEY (15s limit)");
+   showDiagnostics(frameDiag);
+   try{
+    iframePublicKey=await Promise.race([
+     iframeStamper.getEmbeddedPublicKey(),
+     new Promise((_,reject)=>setTimeout(()=>reject(new Error("Timed out waiting for GET_EMBEDDED_PUBLIC_KEY response.")),15000))
+    ]);
+    frameDiag.push("fallback result: "+valueShape(iframePublicKey));
+   }catch(queryError){
+    frameDiag.push("fallback error: "+(queryError?.message||String(queryError)));
+   }
+   showDiagnostics(frameDiag);
   }
-  if(!iframePublicKey)throw new Error("Turnkey import frame sent PUBLIC_KEY_READY without a usable public key, and its live key query also returned empty. This points to a frame/protocol response issue, not a private-key import failure.");
+  if(!iframePublicKey)throw new Error("Turnkey frame handshake diagnostics captured below. No usable public key was returned.");
   iframeClient=new TurnkeyIframeClient({
    stamper:iframeStamper,
    apiBaseUrl:"https://api.turnkey.com",
