@@ -16,8 +16,9 @@ button.secondary{background:#283653;color:#e5edff}button:disabled{opacity:.55;cu
 .status{margin-top:14px;padding:14px;border-radius:10px;background:#0b1327;border:1px solid #34415f;white-space:pre-wrap;overflow-wrap:anywhere}
 .small{font-size:.88rem;color:#9eacc8}.warning{border-left:3px solid #e3b65c;padding-left:12px}
 .hidden{display:none}.mono{font-family:ui-monospace,monospace;font-size:.88rem}
-#iframeHost{margin-top:14px;min-height:220px;border:1px solid #52617f;border-radius:12px;overflow:hidden;background:#fff}
-#iframeHost iframe{width:100%;min-height:400px;border:0}
+#iframeHost{display:block;margin-top:14px;width:100%;min-height:640px;height:640px;border:1px solid #52617f;border-radius:12px;overflow:auto;background:#fff;position:relative}
+#iframeHost iframe{display:block!important;width:100%!important;height:640px!important;min-height:640px!important;border:0!important;background:#fff!important;color-scheme:light}
+#iframeHost:empty:after{content:"Connecting to Turnkey secure import…";display:block;padding:24px;color:#26334d;font:600 14px system-ui}
 </style></head>
 <body><main>
 <h1>Base Account — existing wallet import</h1>
@@ -74,29 +75,50 @@ $("inspect").addEventListener("click",async()=>{
  catch(e){$("walletStatus").textContent="Inspection failed: "+(e?.message||String(e));}finally{$("inspect").disabled=false;}
 });
 $("prepareImport").addEventListener("click",async()=>{
- const button=$("prepareImport");button.disabled=true;status("Connecting to the existing Turnkey sub-organization…");
+ const button=$("prepareImport");
+ button.disabled=true;
+ $("completeImport").classList.add("hidden");
+ $("completeImport").disabled=true;
+ $("iframeHost").classList.remove("hidden");
+ $("iframeHost").replaceChildren();
+ iframeClient=null;importReady=false;
+ status("Step 1 of 4 — verifying the existing Supabase owner session…");
  try{
-  const {data:{user},error}=await supabase.auth.getUser();if(error||!user)throw new Error("Supabase owner session expired. Sign in again.");
+  const {data:{user},error}=await supabase.auth.getUser();
+  if(error||!user)throw new Error("Supabase owner session expired. Sign in again.");
+  status("Step 2 of 4 — authenticate with the existing Turnkey passkey. Approve the passkey prompt for this site.");
   const turnkey=new Turnkey({apiBaseUrl:"https://api.turnkey.com",defaultOrganizationId:SUB_ORG_ID,rpId:RP_ID});
   const passkeyClient=turnkey.passkeyClient(RP_ID,300000,"required");
-  status("Authenticate using the existing Turnkey passkey. Approve only the passkey prompt for this website.");
   await passkeyClient.login({organizationId:SUB_ORG_ID});
-  const iframeHost=$("iframeHost");iframeHost.classList.remove("hidden");
-  iframeClient=await turnkey.iframeClient({iframeContainer:iframeHost,iframeUrl:"https://import.turnkey.com",iframeElementId:"turnkey-import-frame"});
-  if(!iframeClient.iframePublicKey)throw new Error("Turnkey import frame did not provide its public key.");
-  status("Creating a short-lived, passkey-authorized session for the existing sub-organization…");
-  const session=await passkeyClient.createPasskeySession(TURNKEY_USER_ID,iframeClient.iframePublicKey,"3600",SUB_ORG_ID);
+  status("Step 3 of 4 — opening Turnkey’s secure import frame. Keep this page open.");
+  const host=$("iframeHost");
+  iframeClient=await turnkey.iframeClient({
+   iframeContainer:host,
+   iframeUrl:"https://import.turnkey.com",
+   iframeElementId:"turnkey-import-frame"
+  });
+  let iframePublicKey=iframeClient?.iframePublicKey||null;
+  if(!iframePublicKey&&typeof iframeClient?.getEmbeddedPublicKey==="function"){
+   iframePublicKey=await iframeClient.getEmbeddedPublicKey();
+  }
+  if(!iframePublicKey)throw new Error("The Turnkey frame loaded but did not complete its secure public-key handshake. No key was read or imported. Frame count: "+host.querySelectorAll("iframe").length);
+  status("Step 4 of 4 — authorizing the secure frame with a short-lived session…");
+  const session=await passkeyClient.createPasskeySession(TURNKEY_USER_ID,iframePublicKey,"3600",SUB_ORG_ID);
   if(!session?.credentialBundle)throw new Error("Turnkey did not return the short-lived session bundle.");
   const injected=await iframeClient.injectCredentialBundle(session.credentialBundle);
-  if(injected!==true)throw new Error("Could not authorize the secure import frame.");
+  if(injected!==true)throw new Error("Turnkey rejected the short-lived session in the secure frame.");
   const init=await iframeClient.initImportPrivateKey({userId:TURNKEY_USER_ID});
   if(!init?.importBundle)throw new Error("Turnkey did not return the private-key import bundle.");
   const ready=await iframeClient.injectImportBundle(init.importBundle,SUB_ORG_ID,TURNKEY_USER_ID);
-  if(ready!==true)throw new Error("Could not initialize the secure import frame.");
+  if(ready!==true)throw new Error("Turnkey could not initialize the private-key import flow.");
   importReady=true;
-  $("completeImport").classList.remove("hidden");$("completeImport").disabled=false;
-  status("Secure import frame is ready. Enter the Coinbase private key only inside the frame. The page cannot read the plaintext key.");
- }catch(e){status("Import setup stopped: "+(e?.message||String(e))+"\nNo key was imported.",true);button.disabled=false;}
+  $("completeImport").classList.remove("hidden");
+  $("completeImport").disabled=false;
+  status("READY — Turnkey’s secure import frame is initialized. Enter the Coinbase private key only inside the Turnkey frame. This page cannot read the plaintext key.");
+ }catch(e){
+  status("Setup stopped: "+(e?.message||String(e))+"\nNo private key was imported and no transaction was made.",true);
+  button.disabled=false;
+ }
 });
 $("completeImport").addEventListener("click",async()=>{
  if(!iframeClient||!importReady||importInProgress)return;
