@@ -1,290 +1,130 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="referrer" content="strict-origin-when-cross-origin">
-  <title>Turnkey Wallet Setup — Owner Sign-in</title>
-  <style>
-    :root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;background:#0b1020;color:#eef2ff}
-    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
-    main{width:min(100%,560px);background:#141c31;border:1px solid #34415f;border-radius:18px;padding:28px;box-shadow:0 18px 60px #0006}
-    h1{font-size:1.55rem;margin:0 0 10px}p{color:#bdc8df;line-height:1.55}
-    label{display:block;margin:20px 0 7px;color:#dce5fa;font-weight:600}
-    input{width:100%;padding:13px 14px;border-radius:10px;border:1px solid #52617f;background:#0b1327;color:white;font-size:1rem}
-    button{width:100%;padding:13px 16px;border:0;border-radius:10px;background:#9db8ff;color:#101a32;font-weight:750;font-size:1rem;cursor:pointer;margin-top:14px}
-    button.secondary{background:#283653;color:#e5edff}button:disabled{opacity:.55;cursor:not-allowed}
-    .status{margin-top:18px;padding:14px;border-radius:10px;background:#0b1327;border:1px solid #34415f;white-space:pre-wrap;overflow-wrap:anywhere}
-    .small{font-size:.88rem;color:#9eacc8}.warning{border-left:3px solid #e3b65c;padding-left:12px}
-    .hidden{display:none}.mono{font-family:ui-monospace,SFMono-Regular,monospace;font-size:.88rem}
-  </style>
-</head>
-<body>
-<main>
-  <h1>Turnkey wallet setup</h1>
-  <p>This page uses Supabase email sign-in to authenticate the owner before any wallet provisioning. It does not request a wallet connection, seed phrase, private key, signature, approval, or transaction.</p>
-  <div id="signedOut">
-    <label for="email">Your authorized account email</label>
-    <input id="email" type="email" autocomplete="email" placeholder="you@example.com" required>
-    <button id="sendLink">Send secure sign-in link</button>
-  </div>
-  <div id="signedIn" class="hidden">
-    <p><strong>Authenticated Supabase account</strong></p>
-    <div id="identity" class="status mono"></div>
-    <p class="warning">The next check verifies your owner session and confirms that the server-side Turnkey secrets are present. It does not create a sub-organization, import a key, or authorize transactions.</p>
-    <button id="signOut" class="secondary">Sign out</button>
-    <p class="warning">Passkey preparation is a separate step. It creates a passkey on this device and prepares a V8 request preview in this page only. It does not send the attestation to Turnkey or create any resources.</p>
-    <button id="createPasskey" class="secondary">Create device passkey & prepare V8 preview</button>
-    <div id="attestationPanel" class="hidden">
-      <div id="attestationStatus" class="status" role="status" aria-live="polite"></div>
-      <p class="small">The preview below is held only in this page's memory. It is not submitted. Refreshing the page clears it. Do not post the attestation publicly.</p>
-      <div id="requestPreview" class="status mono"></div>
-      <button id="submitSubOrg" class="hidden">Create passkey-controlled sub-organization</button>
-    </div>
-  </div>
-  <button id="runPreflight" disabled>Check secure setup — sign in first</button>
-  <button id="checkExistingWallet" class="secondary" disabled>Inspect existing sub-organization — sign in first</button>
-  <div id="walletStatus" class="status" role="status" aria-live="polite">Sub-organization inspection has not run.</div>
-  <div id="status" class="status" role="status" aria-live="polite">Checking sign-in status…</div>
-  <p class="small">Origin: https://msalmon2022.github.io<br>Passkey RP ID: msalmon2022.github.io<br>Existing Coinbase address remains unchanged: <span class="mono">0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</span></p>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Base Account — Turnkey Import</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#0b1020;color:#eef2ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:22px}
+main{width:min(100%,650px);background:#141c31;border:1px solid #34415f;border-radius:18px;padding:26px;box-shadow:0 18px 60px #0006}
+h1{font-size:1.5rem;margin:0 0 10px}h2{font-size:1.12rem;margin:22px 0 8px}
+p{color:#bdc8df;line-height:1.55}label{display:block;margin:16px 0 7px;color:#dce5fa;font-weight:600}
+input{width:100%;padding:13px 14px;border-radius:10px;border:1px solid #52617f;background:#0b1327;color:white;font-size:1rem}
+button{width:100%;padding:13px 16px;border:0;border-radius:10px;background:#9db8ff;color:#101a32;font-weight:750;font-size:1rem;cursor:pointer;margin-top:12px}
+button.secondary{background:#283653;color:#e5edff}button:disabled{opacity:.55;cursor:not-allowed}
+.status{margin-top:14px;padding:14px;border-radius:10px;background:#0b1327;border:1px solid #34415f;white-space:pre-wrap;overflow-wrap:anywhere}
+.small{font-size:.88rem;color:#9eacc8}.warning{border-left:3px solid #e3b65c;padding-left:12px}
+.hidden{display:none}.mono{font-family:ui-monospace,monospace;font-size:.88rem}
+#iframeHost{margin-top:14px;min-height:220px;border:1px solid #52617f;border-radius:12px;overflow:hidden;background:#fff}
+#iframeHost iframe{width:100%;min-height:400px;border:0}
+</style></head>
+<body><main>
+<h1>Base Account — existing wallet import</h1>
+<p>This page is for importing the existing Coinbase/Base private key into the already-created Turnkey sub-organization. It will not create another wallet or sub-organization.</p>
+<div id="signedOut">
+<label for="email">Authorized account email</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com">
+<button id="sendLink">Send secure sign-in link</button>
+</div>
+<div id="signedIn" class="hidden">
+<p><strong>Supabase owner session</strong></p><div id="identity" class="status mono"></div>
+<button id="signOut" class="secondary">Sign out</button>
+<h2>Import the existing Coinbase key</h2>
+<p class="warning">First authenticate with the passkey already registered in the existing Turnkey sub-organization. Then enter the Coinbase private key only inside Turnkey’s secure import frame below. Never paste it into this page, browser address bar, chat, or a message.</p>
+<button id="prepareImport">Authenticate existing Turnkey passkey and open secure import</button>
+<div id="iframeHost" class="hidden"></div>
+<button id="completeImport" class="hidden" disabled>Import encrypted key into existing Turnkey sub-organization</button>
+</div>
+<div id="status" class="status" role="status" aria-live="polite">Checking sign-in status…</div>
+<div id="walletStatus" class="status" role="status" aria-live="polite">Existing sub-organization inspection has not run.</div>
+<button id="inspect" class="secondary" disabled>Inspect existing sub-organization</button>
+<p class="small">Existing Turnkey sub-organization: <span class="mono">56ee14bc-1fe8-4548-99a5-519e56230a02</span><br>Turnkey user: <span class="mono">2b3429b0-38bf-42c5-9856-0d88a0b78d9a</span><br>Required Coinbase address: <span class="mono">0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</span><br>Network: Base Mainnet (8453)</p>
 </main>
 <script type="module">
-  import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.0";
-
-  const SUPABASE_URL = "https://hqedkxjrovvnrpuabwni.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_TrcNEYtLCd5V6KnfT6BCRA_piaJDdqO";
-  const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.0";
+import { Turnkey } from "https://esm.sh/@turnkey/sdk-browser@1.10.2?bundle";
+const SUPABASE_URL="https://hqedkxjrovvnrpuabwni.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY="sb_publishable_TrcNEYtLCd5V6KnfT6BCRA_piaJDdqO";
+const SUB_ORG_ID="56ee14bc-1fe8-4548-99a5-519e56230a02";
+const TURNKEY_USER_ID="2b3429b0-38bf-42c5-9856-0d88a0b78d9a";
+const TARGET_ADDRESS="0x49730Bde4D92d24C7b25Fb03bcB47c6593605789";
+const RP_ID="msalmon2022.github.io";
+const supabase=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+const $=id=>document.getElementById(id);
+let iframeClient=null;
+let importReady=false;
+let importInProgress=false;
+function status(message,bad=false){$("status").textContent=message;$("status").style.borderColor=bad?"#b85a68":"#34415f";}
+async function renderSession(){
+ const {data,error}=await supabase.auth.getUser();
+ if(error||!data.user){$("signedOut").classList.remove("hidden");$("signedIn").classList.add("hidden");$("inspect").disabled=true;status("Not signed in. Use the authorized Supabase owner email.");return;}
+ $("signedOut").classList.add("hidden");$("signedIn").classList.remove("hidden");$("inspect").disabled=false;
+ $("identity").textContent="User ID: "+data.user.id+"\nEmail: "+(data.user.email||"not provided");
+ status("Supabase owner session verified. Turnkey authentication is a separate step.");
+}
+$("sendLink").addEventListener("click",async()=>{
+ const email=$("email").value.trim();if(!email){status("Enter the authorized email.",true);return;}
+ $("sendLink").disabled=true;status("Requesting secure sign-in link…");
+ try{const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname,shouldCreateUser:false}});if(error)throw error;status("If this email is authorized, a sign-in link has been sent. Open it on this device.");}
+ catch(e){status("Sign-in failed: "+(e?.message||String(e)),true);}finally{$("sendLink").disabled=false;}
+});
+$("inspect").addEventListener("click",async()=>{
+ $("inspect").disabled=true;$("walletStatus").textContent="Reading existing sub-organization…";
+ try{const {data,error}=await supabase.functions.invoke("turnkey-suborg-inspection",{body:{}});if(error)throw error;$("walletStatus").textContent=JSON.stringify(data,null,2);}
+ catch(e){$("walletStatus").textContent="Inspection failed: "+(e?.message||String(e));}finally{$("inspect").disabled=false;}
+});
+$("prepareImport").addEventListener("click",async()=>{
+ const button=$("prepareImport");button.disabled=true;status("Connecting to the existing Turnkey sub-organization…");
+ try{
+  const {data:{user},error}=await supabase.auth.getUser();if(error||!user)throw new Error("Supabase owner session expired. Sign in again.");
+  const turnkey=new Turnkey({apiBaseUrl:"https://api.turnkey.com",defaultOrganizationId:SUB_ORG_ID,rpId:RP_ID});
+  const passkeyClient=turnkey.passkeyClient(RP_ID,300000,"required");
+  status("Authenticate using the existing Turnkey passkey. Approve only the passkey prompt for this website.");
+  await passkeyClient.login({organizationId:SUB_ORG_ID});
+  const iframeHost=$("iframeHost");iframeHost.classList.remove("hidden");
+  iframeClient=await turnkey.iframeClient({iframeContainer:iframeHost,iframeUrl:"https://import.turnkey.com",iframeElementId:"turnkey-import-frame"});
+  if(!iframeClient.iframePublicKey)throw new Error("Turnkey import frame did not provide its public key.");
+  status("Creating a short-lived, passkey-authorized session for the existing sub-organization…");
+  const session=await passkeyClient.createPasskeySession(TURNKEY_USER_ID,iframeClient.iframePublicKey,"3600",SUB_ORG_ID);
+  if(!session?.credentialBundle)throw new Error("Turnkey did not return the short-lived session bundle.");
+  const injected=await iframeClient.injectCredentialBundle(session.credentialBundle);
+  if(injected!==true)throw new Error("Could not authorize the secure import frame.");
+  const init=await iframeClient.initImportPrivateKey({userId:TURNKEY_USER_ID});
+  if(!init?.importBundle)throw new Error("Turnkey did not return the private-key import bundle.");
+  const ready=await iframeClient.injectImportBundle(init.importBundle,SUB_ORG_ID,TURNKEY_USER_ID);
+  if(ready!==true)throw new Error("Could not initialize the secure import frame.");
+  importReady=true;
+  $("completeImport").classList.remove("hidden");$("completeImport").disabled=false;
+  status("Secure import frame is ready. Enter the Coinbase private key only inside the frame. The page cannot read the plaintext key.");
+ }catch(e){status("Import setup stopped: "+(e?.message||String(e))+"\nNo key was imported.",true);button.disabled=false;}
+});
+$("completeImport").addEventListener("click",async()=>{
+ if(!iframeClient||!importReady||importInProgress)return;
+ importInProgress=true;$("completeImport").disabled=true;status("Encrypting the key inside Turnkey’s secure frame…");
+ try{
+  const encryptedBundle=await iframeClient.extractKeyEncryptedBundle("HEXADECIMAL");
+  if(!encryptedBundle||!encryptedBundle.trim())throw new Error("The secure frame returned no encrypted key bundle.");
+  const result=await iframeClient.importPrivateKey({
+   userId:TURNKEY_USER_ID,
+   privateKeyName:"Coinbase Base Account — imported",
+   encryptedBundle,
+   curve:"CURVE_SECP256K1",
+   addressFormats:["ADDRESS_FORMAT_ETHEREUM"]
   });
-
-  const statusEl = document.getElementById("status");
-  const signedOut = document.getElementById("signedOut");
-  const signedIn = document.getElementById("signedIn");
-  const identity = document.getElementById("identity");
-  const sendLink = document.getElementById("sendLink");
-  const runPreflight = document.getElementById("runPreflight");
-  const createPasskeyButton = document.getElementById("createPasskey");
-  const attestationPanel = document.getElementById("attestationPanel");
-  const attestationStatus = document.getElementById("attestationStatus");
-  const requestPreview = document.getElementById("requestPreview");
-  const submitSubOrgButton = document.getElementById("submitSubOrg");
-  let preparedPasskey = null;
-  let subOrganizationCreated = false;
-  const TURNKEY_PARENT_ORG_ID = "efca9736-cee8-46d6-a90d-a8e7c8338c9f";
-  const WEBAUTHN_RP_ID = "msalmon2022.github.io";
-
-  function base64UrlEncode(bytes) {
-    let binary = "";
-    for (const byte of bytes) binary += String.fromCharCode(byte);
-    return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
+  const addresses=Array.isArray(result?.addresses)?result.addresses:[];
+  const match=addresses.some(a=>String(a).toLowerCase()===TARGET_ADDRESS.toLowerCase());
+  if(match){
+   status("SUCCESS — Turnkey imported the key and returned the exact Coinbase address:\n"+TARGET_ADDRESS+"\nPrivate key ID: "+(result.privateKeyId||"returned by Turnkey")+
+   "\nNo transaction or on-chain change was made.");
+  }else{
+   status("Turnkey accepted the encrypted key, but its returned address did NOT match the required Coinbase address.\nExpected: "+TARGET_ADDRESS+"\nReturned: "+(addresses.join(", ")||"No address returned")+
+   "\nDo not use this imported key for signing or transactions. The mismatch needs review.",true);
   }
-
-  function status(message, bad = false) {
-    statusEl.textContent = message;
-    statusEl.style.borderColor = bad ? "#b85a68" : "#34415f";
-  }
-
-  async function renderSession() {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) {
-      signedOut.classList.remove("hidden");
-      signedIn.classList.add("hidden");
-      runPreflight.disabled = true;
-      runPreflight.textContent = "Check secure setup — sign in first";
-      document.getElementById("checkExistingWallet").disabled = true;
-      status("Not signed in. Enter the email already authorized for this Supabase project.");
-      return;
-    }
-    signedOut.classList.add("hidden");
-    signedIn.classList.remove("hidden");
-    runPreflight.disabled = false;
-    runPreflight.textContent = "Check secure setup";
-    document.getElementById("checkExistingWallet").disabled = false;
-    document.getElementById("checkExistingWallet").textContent = "Inspect existing sub-organization";
-    identity.textContent = "User ID: " + data.user.id + "\nEmail: " + (data.user.email || "not provided");
-    status("Supabase verified your active user session. No Turnkey resources have been created.");
-  }
-
-  sendLink.addEventListener("click", async () => {
-    const email = document.getElementById("email").value.trim();
-    if (!email) { status("Enter your authorized email address.", true); return; }
-    sendLink.disabled = true;
-    status("Requesting a one-time sign-in link…");
-    try {
-      const redirectTo = window.location.origin + window.location.pathname;
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: { emailRedirectTo: redirectTo, shouldCreateUser: false }
-      });
-      if (error) throw error;
-      status("If this email is an existing account and email sign-in is enabled, a sign-in link has been sent. Open it on this device, then return here.");
-    } catch (e) {
-      status("Sign-in request failed: " + (e?.message || String(e)), true);
-    } finally {
-      sendLink.disabled = false;
-    }
-  });
-
-  document.getElementById("runPreflight").addEventListener("click", async () => {
-    const button = runPreflight;
-    button.disabled = true;
-    status("Checking your authenticated owner session and server configuration…");
-    try {
-      const { data, error } = await supabase.functions.invoke("turnkey-provisioning-preflight", { body: {} });
-      if (error) throw error;
-      status("Secure preflight response:\n" + JSON.stringify(data, null, 2));
-    } catch (e) {
-      status("Preflight failed: " + (e?.message || String(e)), true);
-    } finally {
-      button.disabled = false;
-    }
-  });
-
-  document.getElementById("checkExistingWallet").addEventListener("click", async () => {
-    const button = document.getElementById("checkExistingWallet");
-    const output = document.getElementById("walletStatus");
-    button.disabled = true;
-    output.textContent = "Reading wallets from the existing Turnkey sub-organization…";
-    try {
-      const { data, error } = await supabase.functions.invoke("turnkey-suborg-inspection", { body: {} });
-      if (error) throw error;
-      output.textContent = JSON.stringify(data, null, 2);
-    } catch (e) {
-      output.textContent = "Inspection failed: " + (e?.message || String(e));
-    } finally {
-      button.disabled = false;
-    }
-  });
-
-  createPasskeyButton.addEventListener("click", async () => {
-    createPasskeyButton.disabled = true;
-    attestationPanel.classList.remove("hidden");
-    attestationStatus.textContent = "Preparing a passkey on this device…";
-    requestPreview.textContent = "";
-    try {
-      if (!window.isSecureContext || !window.PublicKeyCredential) {
-        throw new Error("This browser or page does not support WebAuthn passkeys in a secure context.");
-      }
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-      if (userError || !user?.id || !user.email) {
-        throw new Error("A signed-in account with an email address is required.");
-      }
-
-      const challengeBytes = crypto.getRandomValues(new Uint8Array(32));
-      const authenticatorUserId = crypto.getRandomValues(new Uint8Array(32));
-      const { getWebAuthnAttestation } = await import("https://esm.sh/@turnkey/http@6.10.0?bundle");
-      const attestation = await getWebAuthnAttestation({
-        publicKey: {
-          rp: { id: WEBAUTHN_RP_ID, name: "Base Account Wallet" },
-          challenge: challengeBytes,
-          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
-          user: {
-            id: authenticatorUserId,
-            name: user.email,
-            displayName: user.email
-          },
-          authenticatorSelection: {
-            residentKey: "required",
-            requireResidentKey: true,
-            userVerification: "required"
-          },
-          timeout: 300000
-        }
-      });
-
-      const userName = user.email.split("@")[0] || "wallet-owner";
-      const requestDraft = {
-        type: "ACTIVITY_TYPE_CREATE_SUB_ORGANIZATION_V8",
-        timestampMs: String(Date.now()),
-        organizationId: TURNKEY_PARENT_ORG_ID,
-        parameters: {
-          subOrganizationName: "Base Account - " + userName,
-          rootUsers: [{
-            userName,
-            userEmail: user.email,
-            oauthProviders: [],
-            authenticators: [{
-              authenticatorName: "Primary passkey",
-              challenge: base64UrlEncode(challengeBytes),
-              attestation
-            }],
-            apiKeys: []
-          }],
-          rootQuorumThreshold: 1
-        }
-      };
-
-      preparedPasskey = {
-        challenge: requestDraft.parameters.rootUsers[0].authenticators[0].challenge,
-        attestation
-      };
-      submitSubOrgButton.classList.remove("hidden");
-      attestationStatus.textContent =
-        "Passkey created and attestation captured. Review the configuration below. Nothing has been sent to Turnkey yet.";
-      requestPreview.textContent = [
-        "Parent organization: verified Turnkey parent",
-        "Sub-organization: " + requestDraft.parameters.subOrganizationName,
-        "Root user: " + user.email,
-        "Root authentication: this device's passkey",
-        "Root API keys: none",
-        "Root quorum threshold: 1",
-        "Initial wallet: none",
-        "Status: prepared locally; not submitted"
-      ].join("\n");
-    } catch (e) {
-      attestationStatus.textContent = "Passkey preparation failed: " + (e?.message || String(e));
-    } finally {
-      createPasskeyButton.disabled = false;
-    }
-  });
-
-  submitSubOrgButton.addEventListener("click", async () => {
-    if (!preparedPasskey || subOrganizationCreated) {
-      attestationStatus.textContent = "Create request is unavailable or has already completed.";
-      return;
-    }
-    const approved = window.confirm(
-      "FINAL CONFIRMATION\n\nCreate one Turnkey sub-organization under the verified parent?\n\nRoot user: your signed-in account\nAuthentication: the passkey just created\nRoot API keys: none\nQuorum: 1\nInitial wallet: none\n\nThis sends the attestation to Turnkey and creates the sub-organization. It does not import your existing Coinbase wallet or authorize transactions."
-    );
-    if (!approved) return;
-    submitSubOrgButton.disabled = true;
-    attestationStatus.textContent = "Submitting the confirmed passkey sub-organization request securely…";
-    try {
-      const { data, error } = await supabase.functions.invoke("turnkey-create-sub-organization", {
-        body: {
-          challenge: preparedPasskey.challenge,
-          attestation: preparedPasskey.attestation,
-          confirmation: "CREATE_BASE_ACCOUNT_SUB_ORGANIZATION"
-        }
-      });
-      if (error) throw error;
-      if (!data?.ok || !data?.subOrganizationId) {
-        throw new Error(data?.error || "Turnkey did not confirm sub-organization creation.");
-      }
-      subOrganizationCreated = true;
-      preparedPasskey = null;
-      attestationStatus.textContent =
-        "Turnkey confirmed sub-organization creation. ID: " + data.subOrganizationId +
-        "\nRoot user ID: " + (data.rootUserIds?.[0] || "not returned") +
-        "\nNo wallet was created. Your existing Coinbase/Base wallet has not been imported.";
-      requestPreview.textContent += "\n\nStatus: created and confirmed by Turnkey";
-      submitSubOrgButton.textContent = "Sub-organization created";
-      submitSubOrgButton.disabled = true;
-    } catch (e) {
-      attestationStatus.textContent = "Creation was not confirmed: " + (e?.message || String(e)) +
-        "\nDo not retry repeatedly. Check the Turnkey parent organization first to avoid duplicate resources.";
-      submitSubOrgButton.disabled = false;
-    }
-  });
-
-  document.getElementById("signOut").addEventListener("click", async () => {
-    const { error } = await supabase.auth.signOut();
-    if (error) status("Sign-out failed: " + error.message, true);
-    else await renderSession();
-  });
-
-  supabase.auth.onAuthStateChange((_event, _session) => { renderSession(); });
-  await renderSession();
-</script>
-</body>
-</html>
+  importReady=false;$("completeImport").textContent=match?"Address verified":"Address mismatch — stopped";$("completeImport").disabled=true;
+ }catch(e){status("Import was not confirmed: "+(e?.message||String(e))+"\nDo not retry repeatedly. Check the existing sub-organization before another attempt.",true);$("completeImport").disabled=false;}
+ finally{importInProgress=false;}
+});
+$("signOut").addEventListener("click",async()=>{const {error}=await supabase.auth.signOut();if(error)status("Sign-out failed: "+error.message,true);else await renderSession();});
+supabase.auth.onAuthStateChange(()=>{renderSession();});
+await renderSession();
+</script></body></html>
