@@ -43,10 +43,8 @@
     </div>
   </div>
   <button id="runPreflight" disabled>Check secure setup — sign in first</button>
-  <button id="checkExistingWallet" class="secondary" disabled>Check existing Turnkey wallet — sign in first</button>
-  <button id="inspectSubOrg" class="secondary" disabled>Inspect existing sub-organization — sign in first</button>
-  <div id="inspectionStatus" class="status" role="status" aria-live="polite">Sub-organization inspection has not run.</div>
-  <div id="walletStatus" class="status" role="status" aria-live="polite">Existing Turnkey wallet check has not run.</div>
+  <button id="checkExistingWallet" class="secondary" disabled>Inspect existing sub-organization — sign in first</button>
+  <div id="walletStatus" class="status" role="status" aria-live="polite">Sub-organization inspection has not run.</div>
   <div id="status" class="status" role="status" aria-live="polite">Checking sign-in status…</div>
   <p class="small">Origin: https://msalmon2022.github.io<br>Passkey RP ID: msalmon2022.github.io<br>Existing Coinbase address remains unchanged: <span class="mono">0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</span></p>
 </main>
@@ -94,7 +92,6 @@
       runPreflight.disabled = true;
       runPreflight.textContent = "Check secure setup — sign in first";
       document.getElementById("checkExistingWallet").disabled = true;
-      document.getElementById("inspectSubOrg").disabled = true;
       status("Not signed in. Enter the email already authorized for this Supabase project.");
       return;
     }
@@ -103,7 +100,7 @@
     runPreflight.disabled = false;
     runPreflight.textContent = "Check secure setup";
     document.getElementById("checkExistingWallet").disabled = false;
-    document.getElementById("inspectSubOrg").disabled = false;
+    document.getElementById("checkExistingWallet").textContent = "Inspect existing sub-organization";
     identity.textContent = "User ID: " + data.user.id + "\nEmail: " + (data.user.email || "not provided");
     status("Supabase verified your active user session. No Turnkey resources have been created.");
   }
@@ -148,22 +145,6 @@
     const output = document.getElementById("walletStatus");
     button.disabled = true;
     output.textContent = "Reading wallets from the existing Turnkey sub-organization…";
-    try {
-      const { data, error } = await supabase.functions.invoke("turnkey-existing-wallet-check", { body: {} });
-      if (error) throw error;
-      output.textContent = JSON.stringify(data, null, 2);
-    } catch (e) {
-      output.textContent = "Wallet check failed: " + (e?.message || String(e));
-    } finally {
-      button.disabled = false;
-    }
-  });
-
-  document.getElementById("inspectSubOrg").addEventListener("click", async () => {
-    const button = document.getElementById("inspectSubOrg");
-    const output = document.getElementById("inspectionStatus");
-    button.disabled = true;
-    output.textContent = "Reading existing sub-organization users and imported private-key metadata…";
     try {
       const { data, error } = await supabase.functions.invoke("turnkey-suborg-inspection", { body: {} });
       if (error) throw error;
