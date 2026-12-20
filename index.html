@@ -568,8 +568,8 @@ auditButton.addEventListener("click", async () => {
   async function getConnectedWallet() {
     // Reuse the Coinbase Wallet CAIP-25 session created by the main Connect button.
     const sdk = window.__coinbaseWalletSdk;
-    if (!sdk || !sdk.evm || typeof sdk.evm.getProvider !== "function") {
-      throw new Error("The Coinbase Wallet session provider is not initialized. Refresh the page and connect first.");
+    if (!sdk || typeof sdk.getProvider !== "function") {
+      throw new Error("The Coinbase Wallet SDK provider is not initialized. Refresh the page and connect first.");
     }
     const p = sdk.getProvider();
     if (!p || typeof p.request !== "function") {
