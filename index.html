@@ -87,6 +87,18 @@
   </section>
 
 
+  <section class="panel" id="supabaseRecoveryRequest">
+    <div class="label">Supabase password recovery</div>
+    <p>Enter the email address shown under Supabase Authentication → Users. This sends a new password-recovery email for your Supabase Auth account.</p>
+    <form id="supabaseRecoveryRequestForm">
+      <label for="supabaseRecoveryEmail">Supabase Auth email</label>
+      <input id="supabaseRecoveryEmail" type="email" autocomplete="email" required
+        style="display:block;width:100%;margin:10px 0;padding:12px;border-radius:8px;border:1px solid #52709b;background:#0b1424;color:#eef2ff">
+      <button id="requestSupabaseRecovery" type="submit">Send Recovery Email</button>
+    </form>
+    <div class="value" id="supabaseRecoveryRequestStatus" aria-live="polite">No recovery email requested yet.</div>
+  </section>
+
   <section class="panel" id="supabaseRecovery" hidden>
     <div class="label">Supabase account password recovery</div>
     <p id="recoveryMessage">Use this form to set a new password for your Supabase Auth account.</p>
@@ -575,6 +587,32 @@ const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_TrcNEYtLCdV6KnfT6BCRA_piaJDdqO"
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
+
+
+const requestForm = document.getElementById("supabaseRecoveryRequestForm");
+const requestStatus = document.getElementById("supabaseRecoveryRequestStatus");
+const requestButton = document.getElementById("requestSupabaseRecovery");
+requestForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const email = document.getElementById("supabaseRecoveryEmail").value.trim();
+  if (!email) return;
+  requestButton.disabled = true;
+  requestStatus.textContent = "Sending recovery email…";
+  requestStatus.className = "value";
+  try {
+    const redirectTo = location.origin + location.pathname;
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) throw error;
+    requestStatus.textContent = "Recovery request submitted. Check your inbox and spam folder for a new email. Open the newest link only.";
+    requestStatus.className = "value good";
+  } catch (error) {
+    requestStatus.textContent = "Could not request recovery email: " + (error?.message || String(error));
+    requestStatus.className = "value bad";
+  } finally {
+    requestButton.disabled = false;
+  }
+});
+
 
 const panel = document.getElementById("supabaseRecovery");
 const message = document.getElementById("recoveryMessage");
