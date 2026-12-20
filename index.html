@@ -524,6 +524,8 @@ auditButton.addEventListener("click", async () => {
   const WALLET = "0x49730Bde4D92d24C7b25Fb03bcB47c6593605789";
   const TURNKEY_OWNER = "0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA";
   const BASE = "0x2105";
+  // This is a separate JavaScript module, so it must define its own F5 constant.
+  const EXPECTED_ADDRESS = "0x177D739935664B6eE0B368e8add1E17cD75336F5".toLowerCase();
   const READ_SELECTOR = "0xa2e1a8d8";
   const ADD_SELECTOR = "0x0f0f3f24";
   const status = document.getElementById("turnkeyOwnerStatus");
