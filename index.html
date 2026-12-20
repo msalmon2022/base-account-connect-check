@@ -32,17 +32,17 @@
   <p>Connect your Coinbase Smart Wallet through the Coinbase Wallet SDK, confirm its address and Base Mainnet, then read public USDC and vault balances from Base.</p>
 
   <section class="panel" id="turnkeyOwnerIntegration">
-    <div class="label">Turnkey signer integration — owner authorization</div>
-    <p>Checks the existing Coinbase Smart Wallet owner registry. Once the connected Smart Wallet account is confirmed as an owner on Base Mainnet and the Turnkey signer is confirmed absent, the owner-add transaction can be submitted for your explicit Coinbase Wallet approval.</p>
-    <div class="value">Coinbase Smart Wallet: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
+    <div class="label">Turnkey signer integration — F5 read-only inspection</div>
+    <p>Inspects the connected F5 account on Base Mainnet and reads its EIP-7702 delegation and owner-registry responses. This build is read-only: adding an owner and sending transactions are disabled.</p>
+    <div class="value">Coinbase Smart Wallet: 0x177D739935664B6eE0B368e8add1E17cD75336F5</div>
     <div class="value">Existing Turnkey signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
     <button id="turnkeyCheckOwner" class="secondary" type="button">Check existing owner status</button>
     <button id="turnkeyInspectOwners" class="secondary" type="button">Inspect current Smart Wallet owners (read-only)</button>
     <pre class="value" id="turnkeyOwnersList" aria-live="polite">Current owner list has not been inspected.</pre>
     <button id="turnkeyCheckCapabilities" class="secondary" type="button">Connect Smart Wallet through Coinbase Wallet SDK (read-only)</button>
     <pre class="value" id="turnkeyCapabilitiesStatus" aria-live="polite">Transaction capabilities have not been checked.</pre>
-    <button id="turnkeyAddOwner" type="button" disabled title="First verify the connected F5 account is an existing wallet owner and the Turnkey signer is not already an owner">Add Turnkey signer as wallet owner</button>
-    <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Not checked yet. Connect the Coinbase Smart Wallet on Base Mainnet first.</pre>
+    <button id="turnkeyAddOwner" type="button" disabled title="First verify the connected F5 account is an existing wallet owner and the Turnkey signer is not already an owner">Owner changes disabled in read-only inspection</button>
+    <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Not checked yet. Connect F5 on Base Mainnet first. Read-only inspection only.</pre>
   </section>
 
   <section class="panel" id="supabaseRecoveryRequest">
@@ -157,7 +157,7 @@
   </div>
 </main>
 <script type="module">
-const EXPECTED_ADDRESS = "0x49730Bde4D92d24C7b25Fb03bcB47c6593605789".toLowerCase();
+const EXPECTED_ADDRESS = "0x177D739935664B6eE0B368e8add1E17cD75336F5".toLowerCase();
 const BASE_CHAIN_ID = "0x2105";
 const TOKENS = {
   USDC: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", label: "Base USDC", decimalsFallback: 6 },
@@ -539,7 +539,7 @@ auditButton.addEventListener("click", async () => {
 
 <script type="module">
 (() => {
-  const WALLET = "0x49730Bde4D92d24C7b25Fb03bcB47c6593605789";
+  const WALLET = "0x177D739935664B6eE0B368e8add1E17cD75336F5";
   const TURNKEY_OWNER = "0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA";
   const BASE = "0x2105";
   // This module independently verifies the connected Smart Wallet address.
@@ -675,7 +675,7 @@ auditButton.addEventListener("click", async () => {
     const f5IsOwner = BigInt(f5Raw) !== 0n;
     f5OwnerPresent = f5IsOwner;
     ownerPresent = BigInt(turnkeyRaw) !== 0n;
-    addButton.disabled = !(capabilityVerified && f5OwnerPresent && !ownerPresent);
+    addButton.disabled = true; // Read-only F5 inspection: owner changes intentionally disabled.
     setStatus(
       "Connected Smart Wallet " + connectedOwnerAddress + " is registered as an owner: " + f5IsOwner +
       "\\nTurnkey signer " + TURNKEY_OWNER + " owner of Smart Wallet: " + ownerPresent +
@@ -711,11 +711,11 @@ auditButton.addEventListener("click", async () => {
       const onBase = chainId === BASE;
       const alreadyOwner = await checkOwner(sdkProvider);
       capabilityVerified = matches && onBase;
-      addButton.disabled = !(capabilityVerified && f5OwnerPresent && !alreadyOwner);
+      addButton.disabled = true; // Read-only F5 inspection: owner changes intentionally disabled.
       capabilityStatus.textContent =
-        "SMART WALLET READ-ONLY CHECK build: 2026-12-20-R3\\n" +
-        "Connected Coinbase Smart Wallet account: " + sdkAddress + "\\n" +
-        "Expected Smart Wallet account: " + expectedAddress + "\\n" +
+        "F5 ACCOUNT READ-ONLY CHECK build: 2026-12-20-R4\\n" +
+        "Connected F5 account: " + sdkAddress + "\\n" +
+        "Expected F5 account: " + expectedAddress + "\\n" +
         "Address comparison (trimmed, case-insensitive): " + matches + "\\n" +
         "Connected address length: " + sdkAddress.length + " characters\\n" +
         "Network: " + (onBase ? "Base Mainnet (8453)" : "Chain ID " + chainId) + "\\n" +
@@ -723,7 +723,7 @@ auditButton.addEventListener("click", async () => {
           ? (alreadyOwner
               ? "PASS: the Turnkey signer is already an owner. No transaction is needed."
               : (f5OwnerPresent
-                  ? "PASS: Smart Wallet account is an existing owner. The Add Turnkey signer button is enabled for your Coinbase Wallet approval."
+                  ? "F5 is reported as an existing owner. Owner changes remain disabled in this diagnostic build."
                   : "STOP: Connected Smart Wallet address is not an existing owner. No owner-add action is available."))
           : "STOP: this SDK connection does not match the configured wallet and Base network. Do not proceed with owner integration from this session.");
       capabilityStatus.className = "value " + (matches && onBase ? "good" : "warn");
