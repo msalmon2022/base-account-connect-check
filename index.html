@@ -823,7 +823,7 @@ auditButton.addEventListener("click", async () => {
       ].join("\n");
       ownersOutput.className = "value " + (verified ? "good" : "warn");
       setStatus(
-        (verified ? "SUCCESS: Turnkey signer is now confirmed as an F5 owner.\n" : "Transaction succeeded, but the owner registry did not yet confirm Turnkey.\n") +
+        (verified ? "SUCCESS: Turnkey signer is now confirmed as an owner of the connected delegated account.\n" : "Transaction succeeded, but the owner registry did not yet confirm Turnkey.\n") +
         "BaseScan: https://basescan.org/tx/" + txHash,
         verified ? "good" : "warn"
       );
