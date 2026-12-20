@@ -39,7 +39,7 @@
     <button id="turnkeyCheckOwner" class="secondary" type="button">Inspect F5 account type</button>
     <button id="turnkeyInspectOwners" class="secondary" type="button">Inspect F5 EIP-7702 status (read-only)</button>
     <pre class="value" id="turnkeyOwnersList" aria-live="polite">F5 account status has not been inspected.</pre>
-    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Connect F5 through Coinbase Wallet SDK (read-only)</button>
+    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Check F5 EIP-7702 wallet capabilities (read-only)</button>
     <pre class="value" id="turnkeyCapabilitiesStatus" aria-live="polite">Transaction capabilities have not been checked.</pre>
     <button id="turnkeyAddOwner" type="button" disabled title="First verify the connected F5 account is an existing wallet owner and the Turnkey signer is not already an owner">Owner changes disabled in read-only inspection</button>
     <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Not checked yet. Connect F5 on Base Mainnet first. Read-only inspection only.</pre>
@@ -674,17 +674,33 @@ auditButton.addEventListener("click", async () => {
       const matches = normalizedAddress === expectedAddress;
       const onBase = chainId === BASE;
       const diagnostic = await inspectOwners(sdkProvider);
-      capabilityVerified = matches && onBase;
-      addButton.disabled = true; // Read-only F5 inspection: owner changes intentionally disabled.
+      let walletCapabilities = null;
+      let walletCapabilitiesError = null;
+      try {
+        walletCapabilities = await sdkProvider.request({
+          method: "wallet_getCapabilities",
+          params: [sdkAddress, ["0x2105"]]
+        });
+      } catch (capabilityError) {
+        walletCapabilitiesError = capabilityError?.message || String(capabilityError);
+      }
+      const baseCapabilities = walletCapabilities && (walletCapabilities["0x2105"] || walletCapabilities["8453"] || walletCapabilities);
+      const eip7702AuthAdvertised = !!(baseCapabilities && Object.prototype.hasOwnProperty.call(baseCapabilities, "eip7702Auth"));
+      capabilityVerified = matches && onBase && eip7702AuthAdvertised;
+      addButton.disabled = true; // No authorization or owner change is attempted by this read-only capability probe.
       capabilityStatus.textContent =
-        "F5 EIP-7702 READ-ONLY CHECK build: 2026-12-20-R5\\n" +
+        "F5 EIP-7702 READ-ONLY CAPABILITY PROBE build: 2026-12-20-R6\\n" +
         "Connected F5 account: " + sdkAddress + "\\n" +
         "Expected F5 account: " + expectedAddress + "\\n" +
         "Address comparison (trimmed, case-insensitive): " + matches + "\\n" +
         "Network: " + (onBase ? "Base Mainnet (8453)" : "Chain ID " + chainId) + "\\n" +
-        (matches && onBase ? diagnostic : "STOP: SDK account or network does not match the configured F5/Base target.");
+        "wallet_getCapabilities: " + (walletCapabilitiesError ? "NOT SUPPORTED / ERROR: " + walletCapabilitiesError : "returned successfully") + "\\n" +
+        "EIP-7702 eip7702Auth advertised: " + eip7702AuthAdvertised + "\\n" +
+        "Capabilities response: " + (walletCapabilities ? JSON.stringify(walletCapabilities, null, 2) : "unavailable") + "\\n\\n" +
+        (matches && onBase ? diagnostic : "STOP: SDK account or network does not match the configured F5/Base target.") +
+        "\\n\\nNo EIP-7702 authorization was requested. No signature or transaction was submitted.";
       ownersList.textContent = diagnostic;
-      capabilityStatus.className = "value " + (matches && onBase ? "good" : "warn");
+      capabilityStatus.className = "value " + (matches && onBase && eip7702AuthAdvertised ? "good" : "warn");
     } catch (e) {
       capabilityVerified = false;
       addButton.disabled = true;
