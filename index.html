@@ -815,6 +815,58 @@ walletCheckButton.addEventListener("click", async () => {
   }
 });
 
+
+const signerTestButton = document.createElement("button");
+signerTestButton.type = "button";
+signerTestButton.className = "secondary";
+signerTestButton.id = "runTurnkeySignerTest";
+signerTestButton.textContent = "Test Existing Turnkey Signer (message only)";
+walletCheckButton.insertAdjacentElement("afterend", signerTestButton);
+const signerTestStatus = document.createElement("div");
+signerTestStatus.className = "value";
+signerTestStatus.id = "turnkeySignerTestStatus";
+signerTestStatus.textContent = "Not run. This test signs a fixed message only; it cannot send a transaction or move assets.";
+signerTestButton.insertAdjacentElement("afterend", signerTestStatus);
+signerTestButton.addEventListener("click", async () => {
+  signerTestButton.disabled = true;
+  signerTestStatus.textContent = "Checking your active Supabase session…";
+  signerTestStatus.className = "value";
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    const accessToken = data.session?.access_token;
+    if (!accessToken) {
+      signerTestStatus.textContent = "No active Supabase session. Do not request another recovery email yet; first restore the existing signed-in session.";
+      signerTestStatus.className = "value warn";
+      return;
+    }
+    signerTestStatus.textContent = "Requesting a fixed-message signature from the existing Turnkey signer…";
+    const response = await fetch(SUPABASE_URL + "/functions/v1/turnkey-signer-message-test", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + accessToken,
+        "apikey": SUPABASE_PUBLISHABLE_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({})
+    });
+    const result = await response.json().catch(() => ({ error: "The function returned a non-JSON response." }));
+    signerTestStatus.textContent = JSON.stringify(result, null, 2);
+    if (!response.ok || result.ok === false) {
+      signerTestStatus.className = "value warn";
+    } else if (result.signatureVerified === true || result.recoveredAddress?.toLowerCase() === "0xc8849f32bd8e5f42923b9c16ecac48d09fe371da") {
+      signerTestStatus.className = "value good";
+    } else {
+      signerTestStatus.className = "value warn";
+    }
+  } catch (error) {
+    signerTestStatus.textContent = "Signer test failed: " + (error?.message || String(error));
+    signerTestStatus.className = "value bad";
+  } finally {
+    signerTestButton.disabled = false;
+  }
+});
+
 document.getElementById("copySupabaseAccessToken").addEventListener("click", async () => {
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session?.access_token) {
