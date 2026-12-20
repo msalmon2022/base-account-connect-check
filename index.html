@@ -838,27 +838,60 @@ auditButton.addEventListener("click", async () => {
         "This owner-management call does not transfer tokens or grant token allowances. Review the Coinbase prompt carefully.",
         "good"
       );
-      const txHash = await p.request({
-        method: "eth_sendTransaction",
-        params: [txRequest]
+      // EIP-5792: submit the owner-management call through the Smart Wallet call API.
+      // Do not silently fall back to eth_sendTransaction: Coinbase rejected that path.
+      const sendResult = await p.request({
+        method: "wallet_sendCalls",
+        params: [{
+          version: "2.0.0",
+          from: connectedSigner,
+          chainId: BASE,
+          atomicRequired: true,
+          calls: [{ to: activeWallet, value: "0x0", data }]
+        }]
       });
-      if (typeof txHash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
-        throw new Error("Wallet did not return a valid transaction hash. No success is assumed.");
+      const callId = typeof sendResult === "string" ? sendResult : sendResult?.id;
+      if (typeof callId !== "string" || callId.length === 0) {
+        throw new Error("Coinbase did not return a valid EIP-5792 call-batch ID. No success is assumed; check the wallet activity before retrying.");
       }
-      setStatus("Transaction submitted. Waiting for Base confirmation… " + txHash, "warn");
-      let receipt = null;
+      setStatus(
+        "Coinbase accepted the wallet_sendCalls request. Waiting for the Smart Wallet call status…\\n" +
+        "FROM: " + connectedSigner + "\\n" +
+        "TO: " + activeWallet + "\\n" +
+        "FUNCTION: addOwnerAddress(address)\\n" +
+        "NEW OWNER: " + TURNKEY_OWNER + "\\n" +
+        "Call-batch ID: " + callId,
+        "warn"
+      );
+      let callStatus = null;
       for (let i = 0; i < 90; i++) {
-        receipt = await p.request({ method: "eth_getTransactionReceipt", params: [txHash] });
-        if (receipt) break;
+        callStatus = await p.request({ method: "wallet_getCallsStatus", params: [callId] });
+        const statusCode = Number(callStatus?.status);
+        if (statusCode === 200 || statusCode === 400) break;
         await new Promise(resolve => setTimeout(resolve, 2000));
       }
-      if (!receipt) {
-        setStatus("Transaction submitted but still pending. Check BaseScan before retrying.\nhttps://basescan.org/tx/" + txHash, "warn");
+      if (!callStatus || (Number(callStatus.status) !== 200 && Number(callStatus.status) !== 400)) {
+        setStatus(
+          "Coinbase accepted the request, but its call status is still pending or unavailable. Do not submit again until you check wallet activity.\\nCall-batch ID: " + callId,
+          "warn"
+        );
         return;
       }
-      if (String(receipt.status).toLowerCase() !== "0x1") {
-        setStatus("Base confirmed the transaction reverted. Turnkey was not added.\nhttps://basescan.org/tx/" + txHash, "bad");
+      if (Number(callStatus.status) !== 200) {
+        setStatus(
+          "Coinbase reports that the call batch failed. Turnkey has not been confirmed as an owner.\\nCall-batch ID: " + callId + "\\nStatus response: " + JSON.stringify(callStatus, null, 2),
+          "bad"
+        );
         return;
+      }
+      const receipts = Array.isArray(callStatus.receipts) ? callStatus.receipts : [];
+      const successfulReceipt = receipts.find(r => String(r?.status).toLowerCase() === "0x1" || Number(r?.status) === 1);
+      const txHash = successfulReceipt?.transactionHash || successfulReceipt?.transaction_hash;
+      if (!txHash) {
+        setStatus(
+          "Coinbase reports the call batch completed, but did not return a successful transaction receipt. Owner registry verification is required before assuming success.\\nCall-batch ID: " + callId + "\\nStatus response: " + JSON.stringify(callStatus, null, 2),
+          "warn"
+        );
       }
       const verifiedOwners = await readOwners(p);
       const verified = verifiedOwners.some(o =>
