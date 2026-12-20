@@ -129,6 +129,8 @@
     <div class="value">Existing signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
     <div class="value" id="turnkeyPasskeyRpId">RP ID used by this test: checking page hostname…</div>
     <button id="runExistingTurnkeyPasskey" type="button">Try Existing Turnkey Passkey Login</button>
+    <button id="runTurnkeyMessageTest" type="button" disabled>Run Message-Only Signer Test</button>
+    <pre class="value" id="turnkeyMessageTestStatus" aria-live="polite">Authenticate with the existing passkey first. This test signs a fixed-purpose message only; it cannot create a blockchain transaction.</pre>
     <pre class="value" id="existingTurnkeyPasskeyStatus" aria-live="polite">Not attempted. This will open the browser's passkey prompt only when you press the button.</pre>
     <p class="warn">This is an authentication test only. It does not create or register a passkey, create a wallet, sign a blockchain transaction, change wallet owners, or move funds. Never approve a prompt to create a new passkey.</p>
   </section>
@@ -977,6 +979,9 @@ const PASSKEY_USER_ID = "2b3429b0-38bf-42c5-9856-0d88a0b78d9a";
 const rpIdOutput = document.getElementById("turnkeyPasskeyRpId");
 const button = document.getElementById("runExistingTurnkeyPasskey");
 const output = document.getElementById("existingTurnkeyPasskeyStatus");
+const messageTestButton = document.getElementById("runTurnkeyMessageTest");
+const messageTestOutput = document.getElementById("turnkeyMessageTestStatus");
+let authenticatedTurnkeyClient = null;
 
 rpIdOutput.textContent =
   "RP ID this test will use: " + location.hostname +
@@ -1030,6 +1035,10 @@ button.addEventListener("click", async () => {
     if (!result || typeof result.sessionToken !== "string" || !result.sessionToken) {
       throw new Error("Turnkey returned without a session token. Authentication is not confirmed.");
     }
+    authenticatedTurnkeyClient = client;
+    messageTestButton.disabled = false;
+    messageTestOutput.textContent = "Passkey session is active in this page. The message-only signer test is ready.";
+    messageTestOutput.className = "value good";
     output.textContent =
       "SUCCESS: Turnkey authenticated the existing sub-organization user and established a session.\\n" +
       "Target sub-organization: " + SUB_ORG_ID + "\\n" +
@@ -1039,6 +1048,10 @@ button.addEventListener("click", async () => {
       "No wallet, owner, key, or blockchain transaction was changed.";
     output.className = "value good";
   } catch (error) {
+    authenticatedTurnkeyClient = null;
+    messageTestButton.disabled = true;
+    messageTestOutput.textContent = "Authenticate with the existing passkey first.";
+    messageTestOutput.className = "value";
     const message = error?.message || String(error);
     const code = error?.code || error?.name || "unknown";
     output.textContent =
@@ -1051,6 +1064,75 @@ button.addEventListener("click", async () => {
     output.className = "value warn";
   } finally {
     button.disabled = false;
+
+  }
+});
+
+messageTestButton.addEventListener("click", async () => {
+  messageTestButton.disabled = true;
+  messageTestOutput.textContent = "Reading the existing Turnkey wallet accounts for the authenticated sub-organization…";
+  messageTestOutput.className = "value";
+  try {
+    if (!authenticatedTurnkeyClient) {
+      throw new Error("No active Turnkey passkey session is available. Authenticate with the existing passkey first.");
+    }
+    const wallets = await authenticatedTurnkeyClient.fetchWallets({ organizationId: SUB_ORG_ID });
+    const accounts = wallets.flatMap((wallet) => Array.isArray(wallet.accounts) ? wallet.accounts : []);
+    const signer = accounts.find((account) =>
+      typeof account.address === "string" &&
+      account.address.toLowerCase() === "0xc8849f32bd8e5f42923b9c16ecac48d09fe371da"
+    );
+    if (!signer) {
+      throw new Error("The existing Turnkey signer address was not returned in the authenticated wallet inventory. No signature was requested.");
+    }
+    if (signer.addressFormat !== "ADDRESS_FORMAT_ETHEREUM") {
+      throw new Error("The existing signer account was found, but its address format was not Ethereum. No signature was requested.");
+    }
+    const message = "First Dominion Turnkey signer verification only. No transaction, owner change, or asset transfer. " + crypto.randomUUID();
+    messageTestOutput.textContent = "Existing signer found. Requesting a purpose-limited message signature from Turnkey…";
+    const result = await authenticatedTurnkeyClient.signMessage({
+      walletAccount: signer,
+      message,
+      addEthereumPrefix: true,
+      organizationId: SUB_ORG_ID
+    });
+    if (!result || typeof result.r !== "string" || typeof result.s !== "string" ||
+        (typeof result.v !== "string" && typeof result.v !== "number")) {
+      throw new Error("Turnkey did not return the expected ECDSA signature fields. No transaction was created.");
+    }
+    let v = typeof result.v === "number" ? result.v :
+      (result.v.startsWith("0x") ? Number.parseInt(result.v, 16) : Number(result.v));
+    if (!Number.isInteger(v) || (v !== 27 && v !== 28 && v !== 0 && v !== 1)) {
+      throw new Error("Turnkey returned an unexpected signature recovery value. No transaction was created.");
+    }
+    if (v === 0 || v === 1) v += 27;
+    const ethersModule = await import("https://cdn.jsdelivr.net/npm/ethers@6.13.4/+esm");
+    const signature = ethersModule.Signature.from({ r: result.r, s: result.s, v }).serialized;
+    const recovered = ethersModule.verifyMessage(message, signature);
+    const expected = "0xc8849f32bd8e5f42923b9c16ecac48d09fe371da";
+    const matches = recovered.toLowerCase() === expected;
+    if (!matches) {
+      throw new Error("A message signature was returned, but its recovered address did not match the existing Turnkey signer.");
+    }
+    messageTestOutput.textContent =
+      "SUCCESS: Existing Turnkey signer produced a valid message-only signature.\\n" +
+      "Authenticated sub-organization: " + SUB_ORG_ID + "\\n" +
+      "Wallet account found: " + signer.address + "\\n" +
+      "Recovered signer: " + recovered + "\\n" +
+      "Signature verified: true\\n" +
+      "Blockchain transaction created: false\\n" +
+      "Coinbase Smart Wallet owner changed: false\\n" +
+      "Assets moved: false\\n" +
+      "Signature and session token were not displayed or copied.";
+    messageTestOutput.className = "value good";
+  } catch (error) {
+    messageTestOutput.textContent =
+      "MESSAGE-ONLY SIGNER TEST DID NOT COMPLETE.\\n" +
+      (error?.message || String(error)) + "\\n" +
+      "No blockchain transaction was created. No wallet owner was changed. No assets were moved.";
+    messageTestOutput.className = "value warn";
+  } finally {
+    messageTestButton.disabled = !authenticatedTurnkeyClient;
   }
 });
 </script>
