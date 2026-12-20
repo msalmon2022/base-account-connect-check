@@ -572,7 +572,22 @@ auditButton.addEventListener("click", async () => {
       if (!p) { show(injectedOut, "", "No injected browser wallet provider detected in this browser."); return; }
       const accounts = await p.request({ method: "eth_requestAccounts" });
       injectedAddress = Array.isArray(accounts) && accounts.length ? String(accounts[0]) : "";
-      show(injectedOut, injectedAddress, injectedAddress ? "" : "No account returned by browser provider.");
+      if (!injectedAddress) { show(injectedOut, "", "No account returned by browser provider."); return; }
+      let chain = "unknown", caps = null, capError = null;
+      try { chain = String(await p.request({ method: "eth_chainId" })).toLowerCase(); } catch (e) {}
+      try { caps = await p.request({ method: "wallet_getCapabilities", params: [injectedAddress, ["0x2105"]] }); }
+      catch (e) { capError = e?.message || String(e); }
+      const baseCaps = caps && (caps["0x2105"] || caps["8453"] || caps);
+      const eip7702 = !!(baseCaps && Object.prototype.hasOwnProperty.call(baseCaps, "eip7702Auth"));
+      const matches = injectedAddress.toLowerCase() === expected;
+      injectedOut.textContent =
+        "Injected provider account: " + injectedAddress + "\\n" +
+        "Expected F5 match: " + matches + "\\n" +
+        "Chain: " + (chain === "0x2105" ? "Base Mainnet (8453)" : chain) + "\\n" +
+        "wallet_getCapabilities: " + (capError ? "ERROR: " + capError : "returned") + "\\n" +
+        "eip7702Auth advertised: " + eip7702 + "\\n" +
+        "Capabilities: " + (caps ? JSON.stringify(caps, null, 2) : "unavailable");
+      injectedOut.className = "value " + (matches && chain === "0x2105" ? "good" : "warn");
     } catch (e) { show(injectedOut, "", String(e?.message || e)); }
     compare();
   });
@@ -732,7 +747,7 @@ auditButton.addEventListener("click", async () => {
       capabilityVerified = matches && onBase && eip7702AuthAdvertised;
       addButton.disabled = true; // No authorization or owner change is attempted by this read-only capability probe.
       capabilityStatus.textContent =
-        "F5 EIP-7702 READ-ONLY CAPABILITY PROBE build: 2026-12-20-R8\\n" +
+        "F5 EIP-7702 READ-ONLY CAPABILITY PROBE build: 2026-12-20-R9\\n" +
         "Connected F5 account: " + sdkAddress + "\\n" +
         "Expected F5 account: " + expectedAddress + "\\n" +
         "Address comparison (trimmed, case-insensitive): " + matches + "\\n" +
