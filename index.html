@@ -617,6 +617,7 @@ auditButton.addEventListener("click", async () => {
   let inspectedProvider = null;
   let inspectedOwners = [];
   let inspectionPassed = false;
+  let gasPreflightReady = false;
 
   const setStatus = (message, kind = "") => {
     statusOutput.textContent = message;
@@ -743,6 +744,8 @@ auditButton.addEventListener("click", async () => {
     inspectedProvider = p;
     inspectedOwners = owners;
     inspectionPassed = true;
+    gasPreflightReady = false;
+    addButton.textContent = "Estimate fee before adding Turnkey signer";
     if (turnkeyPresent) {
       addButton.disabled = true;
       setStatus("Turnkey signer is already registered as an owner. No transaction is needed.", "good");
@@ -792,31 +795,42 @@ auditButton.addEventListener("click", async () => {
       });
       const data = ADD_SELECTOR + ownerArg;
       const txRequest = { from: connectedSigner, to: activeWallet, value: "0x0", data };
-      setStatus("Estimating the Base network fee before opening Coinbase approval…", "warn");
-      const [gasHex, gasPriceHex, balanceHex] = await Promise.all([
-        p.request({ method: "eth_estimateGas", params: [txRequest] }),
-        p.request({ method: "eth_gasPrice", params: [] }),
-        p.request({ method: "eth_getBalance", params: [activeWallet, "latest"] })
-      ]);
-      const gasLimit = BigInt(gasHex);
-      const gasPrice = BigInt(gasPriceHex);
-      const balance = BigInt(balanceHex);
-      const estimatedFee = gasLimit * gasPrice;
-      const safetyFee = estimatedFee * 120n / 100n;
-      const toEth = value => (Number(value) / 1e18).toFixed(12);
-      const toGwei = value => (Number(value) / 1e9).toFixed(6);
-      const feeReport =
-        "Base ETH balance: " + toEth(balance) + " ETH\n" +
-        "Estimated gas limit: " + gasLimit.toString() + "\n" +
-        "Current gas price: " + toGwei(gasPrice) + " gwei\n" +
-        "Estimated network fee: " + toEth(estimatedFee) + " ETH\n" +
-        "Suggested balance with 20% buffer: " + toEth(safetyFee) + " ETH";
-      if (balance < safetyFee) {
-        setStatus("Insufficient Base ETH for the estimated fee plus a 20% buffer. No transaction was sent.\n\n" + feeReport, "bad");
+      if (!gasPreflightReady) {
+        setStatus("Estimating the Base network fee. This step will NOT send a transaction or open Coinbase approval…", "warn");
+        const [gasHex, gasPriceHex, balanceHex] = await Promise.all([
+          p.request({ method: "eth_estimateGas", params: [txRequest] }),
+          p.request({ method: "eth_gasPrice", params: [] }),
+          p.request({ method: "eth_getBalance", params: [activeWallet, "latest"] })
+        ]);
+        const gasLimit = BigInt(gasHex);
+        const gasPrice = BigInt(gasPriceHex);
+        const balance = BigInt(balanceHex);
+        const estimatedFee = gasLimit * gasPrice;
+        const safetyFee = estimatedFee * 120n / 100n;
+        const toEth = value => (Number(value) / 1e18).toFixed(12);
+        const toGwei = value => (Number(value) / 1e9).toFixed(6);
+        const feeReport =
+          "PRE-FLIGHT ESTIMATE — NO TRANSACTION SENT\n" +
+          "Smart Wallet Base ETH balance: " + toEth(balance) + " ETH\n" +
+          "Estimated gas units: " + gasLimit.toString() + "\n" +
+          "Current gas price: " + toGwei(gasPrice) + " gwei\n" +
+          "Estimated network fee: " + toEth(estimatedFee) + " ETH\n" +
+          "Estimated fee with 20% buffer: " + toEth(safetyFee) + " ETH\n" +
+          "Balance covers buffered estimate: " + (balance >= safetyFee ? "YES" : "NO") + "\n\n" +
+          "This is an RPC estimate; Coinbase may calculate a different final fee.";
+        setStatus(feeReport, balance >= safetyFee ? "good" : "bad");
+        if (balance < safetyFee) {
+          gasPreflightReady = false;
+          addButton.textContent = "Recheck estimated fee";
+          return;
+        }
+        gasPreflightReady = true;
+        addButton.textContent = "Continue to Coinbase approval";
+        setStatus(feeReport + "\n\nNo transaction has been sent. Review the estimate above. Press “Continue to Coinbase approval” only when ready.", "good");
         return;
       }
       setStatus(
-        "Gas estimate completed. Coinbase approval is next.\n\n" + feeReport + "\n\n" +
+        "Opening Coinbase approval. The fee estimate was displayed in the previous step.\n" +
         "FROM: " + connectedSigner + "\n" +
         "TO: " + activeWallet + "\n" +
         "FUNCTION: addOwnerAddress(address)\n" +
