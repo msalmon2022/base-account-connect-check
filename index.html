@@ -886,27 +886,22 @@ auditButton.addEventListener("click", async () => {
       }
       const receipts = Array.isArray(callStatus.receipts) ? callStatus.receipts : [];
       const successfulReceipt = receipts.find(r => String(r?.status).toLowerCase() === "0x1" || Number(r?.status) === 1);
-      const txHash = successfulReceipt?.transactionHash || successfulReceipt?.transaction_hash;
-      if (!txHash) {
-        setStatus(
-          "Coinbase reports the call batch completed, but did not return a successful transaction receipt. Owner registry verification is required before assuming success.\\nCall-batch ID: " + callId + "\\nStatus response: " + JSON.stringify(callStatus, null, 2),
-          "warn"
-        );
-      }
+      const txHash = successfulReceipt?.transactionHash || successfulReceipt?.transaction_hash || null;
       const verifiedOwners = await readOwners(p);
       const verified = verifiedOwners.some(o =>
         o.bytes.length === 64 && o.bytes.slice(24) === TURNKEY_OWNER.slice(2).toLowerCase()
       );
       ownersOutput.textContent = [
-        "Confirmed transaction: " + txHash,
+        txHash ? "Confirmed transaction: " + txHash : "Coinbase call-batch ID: " + callId,
         "Updated owner entries:",
         ...verifiedOwners.map(o => o.display),
         "Turnkey signer confirmed on-chain: " + verified
-      ].join("\n");
+      ].join("\\n");
       ownersOutput.className = "value " + (verified ? "good" : "warn");
       setStatus(
-        (verified ? "SUCCESS: Turnkey signer is now confirmed as an owner of the connected delegated account.\n" : "Transaction succeeded, but the owner registry did not yet confirm Turnkey.\n") +
-        "BaseScan: https://basescan.org/tx/" + txHash,
+        verified
+          ? "SUCCESS: Turnkey signer is confirmed in the on-chain owner registry." + (txHash ? "\\nBaseScan: https://basescan.org/tx/" + txHash : "\\nCoinbase completed the call batch; no transaction hash was included in its status response.")
+          : "Coinbase reports the call batch completed, but the owner registry does not yet show Turnkey. Do not retry until the call status and wallet activity are reviewed." + "\\nCall-batch ID: " + callId,
         verified ? "good" : "warn"
       );
     } catch (error) {
