@@ -1106,8 +1106,17 @@ messageTestButton.addEventListener("click", async () => {
       throw new Error("Turnkey returned an unexpected signature recovery value. No transaction was created.");
     }
     if (v === 0 || v === 1) v += 27;
+    const normalizeSignaturePart = (value, fieldName) => {
+      const hex = value.startsWith("0x") ? value.slice(2) : value;
+      if (!/^[0-9a-fA-F]{64}$/.test(hex)) {
+        throw new Error("Turnkey returned an invalid " + fieldName + " signature component. Expected 32 bytes of hexadecimal data. No transaction was created.");
+      }
+      return "0x" + hex;
+    };
+    const rHex = normalizeSignaturePart(result.r, "r");
+    const sHex = normalizeSignaturePart(result.s, "s");
     const ethersModule = await import("https://cdn.jsdelivr.net/npm/ethers@6.13.4/+esm");
-    const signature = ethersModule.Signature.from({ r: result.r, s: result.s, v }).serialized;
+    const signature = ethersModule.Signature.from({ r: rHex, s: sHex, v }).serialized;
     const recovered = ethersModule.verifyMessage(message, signature);
     const expected = "0xc8849f32bd8e5f42923b9c16ecac48d09fe371da";
     const matches = recovered.toLowerCase() === expected;
