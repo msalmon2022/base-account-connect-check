@@ -30,11 +30,9 @@ button.secondary{background:#283653;color:#e5edff}button:disabled{opacity:.55;cu
 <div id="signedIn" class="hidden">
 <p><strong>Supabase owner session</strong></p><div id="identity" class="status mono"></div>
 <button id="signOut" class="secondary">Sign out</button>
-<h2>Import the existing Coinbase key</h2>
-<p class="warning">First authenticate with the passkey already registered in the existing Turnkey sub-organization. Then enter the Coinbase private key only inside Turnkey’s secure import frame below. Never paste it into this page, browser address bar, chat, or a message.</p>
-<button id="prepareImport">Authenticate existing Turnkey passkey and open secure import</button>
-<div id="iframeHost" class="hidden"></div>
-<button id="completeImport" class="hidden" disabled>Import encrypted key into existing Turnkey sub-organization</button>
+<h2>Existing Coinbase Smart Wallet connection</h2>
+<p class="warning">Do not enter or import a Coinbase private key here. Your existing Coinbase Smart Wallet is passkey-based; its smart-account address is not an ordinary private key. The correct route is to authorize a verified Turnkey Ethereum signer as an additional owner of the existing Smart Wallet.</p>
+<div class="status">Current inspection found 0 private keys in this Turnkey sub-organization. The signer must be located and verified before any owner-change transaction can be prepared. This page will not create a replacement wallet or initiate a transaction.</div>
 </div>
 <div id="status" class="status" role="status" aria-live="polite">Checking sign-in status…</div>
 <div id="diagnostics" class="status mono hidden" aria-live="polite"></div>
@@ -44,20 +42,11 @@ button.secondary{background:#283653;color:#e5edff}button:disabled{opacity:.55;cu
 </main>
 <script type="module">
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.0";
-import { Turnkey, TurnkeyIframeClient } from "https://esm.sh/@turnkey/sdk-browser@1.11.1?bundle";
-import { IframeStamper } from "https://esm.sh/@turnkey/iframe-stamper@2.11.1?bundle";
 const SUPABASE_URL="https://hqedkxjrovvnrpuabwni.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY="sb_publishable_TrcNEYtLCd5V6KnfT6BCRA_piaJDdqO";
 const SUB_ORG_ID="56ee14bc-1fe8-4548-99a5-519e56230a02";
-const TURNKEY_USER_ID="2b3429b0-38bf-42c5-9856-0d88a0b78d9a";
-const TARGET_ADDRESS="0x49730Bde4D92d24C7b25Fb03bcB47c6593605789";
-const RP_ID="msalmon2022.github.io";
 const supabase=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const $=id=>document.getElementById(id);
-let iframeClient=null;
-let iframeStamper=null;
-let importReady=false;
-let importInProgress=false;
 function status(message,bad=false){$("status").textContent=message;$("status").style.borderColor=bad?"#b85a68":"#34415f";}
 function showDiagnostics(lines){
  const panel=$("diagnostics");
@@ -88,144 +77,6 @@ $("inspect").addEventListener("click",async()=>{
  $("inspect").disabled=true;$("walletStatus").textContent="Reading existing sub-organization…";
  try{const {data,error}=await supabase.functions.invoke("turnkey-suborg-inspection",{body:{}});if(error)throw error;$("walletStatus").textContent=JSON.stringify(data,null,2);}
  catch(e){$("walletStatus").textContent="Inspection failed: "+(e?.message||String(e));}finally{$("inspect").disabled=false;}
-});
-$("prepareImport").addEventListener("click",async()=>{
- const button=$("prepareImport");
- button.disabled=true;
- $("completeImport").classList.add("hidden");
- $("completeImport").disabled=true;
- $("iframeHost").classList.remove("hidden");
- $("iframeHost").replaceChildren();
- iframeClient=null;iframeStamper=null;importReady=false;
- status("Step 1 of 4 — verifying the existing Supabase owner session…");
- try{
-  const {data:{user},error}=await supabase.auth.getUser();
-  if(error||!user)throw new Error("Supabase owner session expired. Sign in again.");
-  status("Step 2 of 4 — authenticate with the existing Turnkey passkey. Approve the passkey prompt for this site.");
-  const turnkey=new Turnkey({apiBaseUrl:"https://api.turnkey.com",defaultOrganizationId:SUB_ORG_ID,rpId:RP_ID});
-  const passkeyClient=turnkey.passkeyClient(RP_ID,300000,"required");
-  await passkeyClient.login({organizationId:SUB_ORG_ID});
-  status("Step 3 of 4 — opening Turnkey’s secure import frame. Keep this page open.");
-  const host=$("iframeHost");
-  // Initialize the Turnkey MessageChannel directly. init() resolves with the exact
-  // PUBLIC_KEY_READY value; this avoids relying on a wrapper's copied/stale property.
-  iframeStamper=new IframeStamper({
-   iframeContainer:host,
-   iframeUrl:"https://import.turnkey.com",
-   iframeElementId:"turnkey-import-frame"
-  });
-  const frameDiag=[];
-  const frame=iframeStamper.iframe;
-  frame.addEventListener("load",()=>frameDiag.push("iframe load event: yes"));
-  frame.addEventListener("error",()=>frameDiag.push("iframe element error event: yes"));
-  frameDiag.push("iframe src: "+frame.src);
-  frameDiag.push("iframe origin: "+new URL(frame.src).origin);
-  frameDiag.push("secure context: "+String(window.isSecureContext));
-  frameDiag.push("parent origin: "+location.origin);
-  frameDiag.push("iframe sandbox: "+(frame.getAttribute("sandbox")||"(none)"));
-  frameDiag.push("browser supports MessageChannel: "+String(typeof MessageChannel!=="undefined"));
-  // Observe only message metadata. Never display or retain public-key contents, bundles,
-  // passkey material, or private-key data. The SDK still receives the original event.
-  const port=iframeStamper.messageChannel.port1;
-  let assignedHandler=null;
-  Object.defineProperty(port,"onmessage",{
-   configurable:true,
-   get(){return assignedHandler;},
-   set(handler){
-    assignedHandler=handler;
-    if(typeof handler==="function"){
-     port.addEventListener("message",event=>{
-      const data=event.data||{};
-      const kind=String(data.type||"(missing type)");
-      const meta="channel event: type="+kind+", value="+valueShape(data.value)+", requestId="+(data.requestId?"present":"absent");
-      if(kind==="PUBLIC_KEY_READY"||kind==="ERROR")frameDiag.push(meta);
-      showDiagnostics(frameDiag);
-     });
-     port.start();
-    }
-   }
-  });
-  let iframePublicKey;
-  try{
-   iframePublicKey=await Promise.race([
-    iframeStamper.init(),
-    new Promise((_,reject)=>setTimeout(()=>reject(new Error("Timed out waiting 15 seconds for Turnkey import frame PUBLIC_KEY_READY.")),15000))
-   ]);
-  }catch(handshakeError){
-   frameDiag.push("init result: rejected — "+(handshakeError?.message||String(handshakeError)));
-   frameDiag.push("iframe connected in DOM: "+String(frame.isConnected));
-   frameDiag.push("iframe document access: intentionally not inspected (cross-origin)");
-   showDiagnostics(frameDiag);
-   iframeStamper.clear();
-   iframeStamper=null;
-   throw handshakeError;
-  }
-  frameDiag.push("init resolved value: "+valueShape(iframePublicKey));
-  frameDiag.push("stamper publicKey(): "+valueShape(iframeStamper.publicKey()));
-  showDiagnostics(frameDiag);
-  if(!iframePublicKey){
-   frameDiag.push("fallback query: requesting GET_EMBEDDED_PUBLIC_KEY (15s limit)");
-   showDiagnostics(frameDiag);
-   try{
-    iframePublicKey=await Promise.race([
-     iframeStamper.getEmbeddedPublicKey(),
-     new Promise((_,reject)=>setTimeout(()=>reject(new Error("Timed out waiting for GET_EMBEDDED_PUBLIC_KEY response.")),15000))
-    ]);
-    frameDiag.push("fallback result: "+valueShape(iframePublicKey));
-   }catch(queryError){
-    frameDiag.push("fallback error: "+(queryError?.message||String(queryError)));
-   }
-   showDiagnostics(frameDiag);
-  }
-  if(!iframePublicKey)throw new Error("Turnkey frame handshake diagnostics captured below. No usable public key was returned.");
-  iframeClient=new TurnkeyIframeClient({
-   stamper:iframeStamper,
-   apiBaseUrl:"https://api.turnkey.com",
-   organizationId:SUB_ORG_ID
-  });
-  status("Step 4 of 4 — authorizing the secure frame with a short-lived session…");
-  const session=await passkeyClient.createPasskeySession(TURNKEY_USER_ID,iframePublicKey,"3600",SUB_ORG_ID);
-  if(!session?.credentialBundle)throw new Error("Turnkey did not return the short-lived session bundle.");
-  const injected=await iframeClient.injectCredentialBundle(session.credentialBundle);
-  if(injected!==true)throw new Error("Turnkey rejected the short-lived session in the secure frame.");
-  const init=await iframeClient.initImportPrivateKey({userId:TURNKEY_USER_ID});
-  if(!init?.importBundle)throw new Error("Turnkey did not return the private-key import bundle.");
-  const ready=await iframeClient.injectImportBundle(init.importBundle,SUB_ORG_ID,TURNKEY_USER_ID);
-  if(ready!==true)throw new Error("Turnkey could not initialize the private-key import flow.");
-  importReady=true;
-  $("completeImport").classList.remove("hidden");
-  $("completeImport").disabled=false;
-  status("READY — Turnkey’s secure import frame is initialized. Enter the Coinbase private key only inside the Turnkey frame. This page cannot read the plaintext key.");
- }catch(e){
-  status("Setup stopped: "+(e?.message||String(e))+"\nNo private key was imported and no transaction was made.",true);
-  button.disabled=false;
- }
-});
-$("completeImport").addEventListener("click",async()=>{
- if(!iframeClient||!importReady||importInProgress)return;
- importInProgress=true;$("completeImport").disabled=true;status("Encrypting the key inside Turnkey’s secure frame…");
- try{
-  const encryptedBundle=await iframeClient.extractKeyEncryptedBundle("HEXADECIMAL");
-  if(!encryptedBundle||!encryptedBundle.trim())throw new Error("The secure frame returned no encrypted key bundle.");
-  const result=await iframeClient.importPrivateKey({
-   userId:TURNKEY_USER_ID,
-   privateKeyName:"Coinbase Base Account — imported",
-   encryptedBundle,
-   curve:"CURVE_SECP256K1",
-   addressFormats:["ADDRESS_FORMAT_ETHEREUM"]
-  });
-  const addresses=Array.isArray(result?.addresses)?result.addresses:[];
-  const match=addresses.some(a=>String(a).toLowerCase()===TARGET_ADDRESS.toLowerCase());
-  if(match){
-   status("SUCCESS — Turnkey imported the key and returned the exact Coinbase address:\n"+TARGET_ADDRESS+"\nPrivate key ID: "+(result.privateKeyId||"returned by Turnkey")+
-   "\nNo transaction or on-chain change was made.");
-  }else{
-   status("Turnkey accepted the encrypted key, but its returned address did NOT match the required Coinbase address.\nExpected: "+TARGET_ADDRESS+"\nReturned: "+(addresses.join(", ")||"No address returned")+
-   "\nDo not use this imported key for signing or transactions. The mismatch needs review.",true);
-  }
-  importReady=false;$("completeImport").textContent=match?"Address verified":"Address mismatch — stopped";$("completeImport").disabled=true;
- }catch(e){status("Import was not confirmed: "+(e?.message||String(e))+"\nDo not retry repeatedly. Check the existing sub-organization before another attempt.",true);$("completeImport").disabled=false;}
- finally{importInProgress=false;}
 });
 $("signOut").addEventListener("click",async()=>{const {error}=await supabase.auth.signOut();if(error)status("Sign-out failed: "+error.message,true);else await renderSession();});
 supabase.auth.onAuthStateChange(()=>{renderSession();});
