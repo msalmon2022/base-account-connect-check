@@ -306,7 +306,7 @@ try {
   const coinbaseWalletSdk = sdkModule.createCoinbaseWalletSDK({ appName: "Base Wallet Read-only Check" });
   window.__coinbaseWalletSdk = coinbaseWalletSdk;
   getCryptoKeyAccountFn = null;
-  provider = coinbaseWalletSdk.evm.getProvider();
+  provider = coinbaseWalletSdk.getProvider();
   if (!provider || typeof provider.request !== "function") {
     throw new Error("The Coinbase Wallet SDK provider could not be initialized.");
   }
@@ -321,12 +321,11 @@ connectButton.addEventListener("click", async () => {
   connectButton.disabled = true;
   setStatus("Waiting for wallet connection approval…");
   try {
-    const connection = await window.__coinbaseWalletSdk.connect({ evm: true });
-    const sessionAccounts = connection?.evm?.accounts || [];
+    const sessionAccounts = await provider.request({ method: "eth_requestAccounts" });
     if (!Array.isArray(sessionAccounts) || sessionAccounts.length === 0) {
-      throw new Error("Coinbase Wallet did not grant an EVM account in the session. No transaction was sent.");
+      throw new Error("Coinbase Wallet did not grant an EVM account. No transaction was sent.");
     }
-    const selected = String(sessionAccounts[0].address || "");
+    const selected = String(sessionAccounts[0] || "");
     if (selected.toLowerCase() !== EXPECTED_ADDRESS) {
       throw new Error("Coinbase Wallet session returned " + selected + ", not the configured Smart Wallet " + EXPECTED_ADDRESS + ". No transaction was sent.");
     }
@@ -517,9 +516,8 @@ auditButton.addEventListener("click", async () => {
     try {
       const { createCoinbaseWalletSDK } = await import("https://esm.sh/@coinbase/wallet-sdk@4.4.0");
       const sdk = createCoinbaseWalletSDK({ appName: "Wallet Address Verification" });
-      const connection = await sdk.connect({ evm: true });
-      const accounts = connection?.evm?.accounts || [];
-      baseAddress = accounts.length ? String(accounts[0].address || "") : "";
+      const accounts = await sdk.getProvider().request({ method: "eth_requestAccounts" });
+      baseAddress = Array.isArray(accounts) && accounts.length ? String(accounts[0] || "") : "";
       show(baseOut, baseAddress, baseAddress ? "" : "No account returned by Base Account SDK.");
     } catch (e) { show(baseOut, "", String(e?.message || e)); }
     compare();
@@ -573,14 +571,13 @@ auditButton.addEventListener("click", async () => {
     if (!sdk || !sdk.evm || typeof sdk.evm.getProvider !== "function") {
       throw new Error("The Coinbase Wallet session provider is not initialized. Refresh the page and connect first.");
     }
-    const p = sdk.evm.getProvider();
+    const p = sdk.getProvider();
     if (!p || typeof p.request !== "function") {
       throw new Error("The Coinbase Wallet SDK provider could not be initialized.");
     }
     let accounts = await p.request({ method: "eth_accounts" });
     if (!Array.isArray(accounts) || accounts.length === 0) {
-      const connection = await sdk.connect({ evm: true });
-      accounts = (connection?.evm?.accounts || []).map(account => account.address);
+      accounts = await p.request({ method: "eth_requestAccounts" });
     }
     const connected = Array.isArray(accounts) && accounts.length ? String(accounts[0]) : "";
     if (!/^0x[0-9a-fA-F]{40}$/.test(connected)) {
