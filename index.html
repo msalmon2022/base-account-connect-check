@@ -656,7 +656,7 @@ auditButton.addEventListener("click", async () => {
       ownersList.textContent = await inspectOwners(p);
       ownersList.className = "value good";
     } catch (e) {
-      ownersList.textContent = "Owner registry inspection failed: " + (e?.message || String(e));
+      ownersList.textContent = "F5 account inspection failed: " + (e?.message || String(e));
       ownersList.className = "value warn";
     } finally {
       inspectOwnersButton.disabled = false;
@@ -681,15 +681,9 @@ auditButton.addEventListener("click", async () => {
         "Connected F5 account: " + sdkAddress + "\\n" +
         "Expected F5 account: " + expectedAddress + "\\n" +
         "Address comparison (trimmed, case-insensitive): " + matches + "\\n" +
-        "Connected address length: " + sdkAddress.length + " characters\\n" +
         "Network: " + (onBase ? "Base Mainnet (8453)" : "Chain ID " + chainId) + "\\n" +
-        (matches && onBase
-          ? (alreadyOwner
-              ? "PASS: the Turnkey signer is already an owner. No transaction is needed."
-              : (f5OwnerPresent
-                  ? "F5 is reported as an existing owner. Owner changes remain disabled in this diagnostic build."
-                  : "STOP: Connected Smart Wallet address is not an existing owner. No owner-add action is available."))
-          : "STOP: this SDK connection does not match the configured wallet and Base network. Do not proceed with owner integration from this session.");
+        (matches && onBase ? diagnostic : "STOP: SDK account or network does not match the configured F5/Base target.");
+      ownersList.textContent = diagnostic;
       capabilityStatus.className = "value " + (matches && onBase ? "good" : "warn");
     } catch (e) {
       capabilityVerified = false;
@@ -705,7 +699,7 @@ auditButton.addEventListener("click", async () => {
   checkButton.addEventListener("click", async () => {
     checkButton.disabled = true;
     addButton.disabled = true;
-    setStatus("Checking the existing wallet's owner registry…");
+    setStatus("Inspecting F5 account type and EIP-7702 delegation…");
     try { await checkOwner(); }
     catch(e) { setStatus("Owner check failed: "+(e?.message||String(e)),"bad"); }
     finally { checkButton.disabled = false; }
