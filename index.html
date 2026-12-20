@@ -32,8 +32,8 @@
   <p>Connect your Coinbase Wallet, confirm the configured address and Base Mainnet, then read public USDC and vault balances from Base.</p>
 
   <section class="panel" id="turnkeyOwnerIntegration">
-    <div class="label">Turnkey signer integration — read-only owner check</div>
-    <p>Checks whether the existing Turnkey signer address is already an owner of the existing Coinbase Smart Wallet on Base. This is a public read-only contract call. It does not add an owner or submit a transaction.</p>
+    <div class="label">Turnkey signer integration — owner authorization</div>
+    <p>Checks the existing Coinbase Smart Wallet owner registry. Once the connected F5 account is confirmed as an owner on Base Mainnet and the Turnkey signer is confirmed absent, the owner-add transaction can be submitted for your explicit Coinbase Wallet approval.</p>
     <div class="value">Coinbase Smart Wallet: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
     <div class="value">Existing Turnkey signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
     <button id="turnkeyCheckOwner" class="secondary" type="button">Check existing owner status</button>
@@ -41,7 +41,7 @@
     <pre class="value" id="turnkeyOwnersList" aria-live="polite">Current owner list has not been inspected.</pre>
     <button id="turnkeyCheckCapabilities" class="secondary" type="button">Connect F5 Coinbase Wallet account (read-only)</button>
     <pre class="value" id="turnkeyCapabilitiesStatus" aria-live="polite">Transaction capabilities have not been checked.</pre>
-    <button id="turnkeyAddOwner" type="button" disabled title="Unavailable until a supported submission method and Turnkey signing are verified">Add Turnkey signer as wallet owner</button>
+    <button id="turnkeyAddOwner" type="button" disabled title="First verify the connected F5 account is an existing wallet owner and the Turnkey signer is not already an owner">Add Turnkey signer as wallet owner</button>
     <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Not checked yet. Connect the Coinbase Smart Wallet on Base Mainnet first.</pre>
   </section>
 
@@ -546,6 +546,7 @@ auditButton.addEventListener("click", async () => {
   const addButton = document.getElementById("turnkeyAddOwner");
   let walletProvider = null;
   let ownerPresent = null;
+  let f5OwnerPresent = false;
   let connectedOwnerAddress = null;
   const setStatus = (message, kind="") => {
     status.textContent = message;
@@ -653,12 +654,13 @@ auditButton.addEventListener("click", async () => {
       throw new Error("The Smart Wallet returned an unexpected owner-status response.");
     }
     const f5IsOwner = BigInt(f5Raw) !== 0n;
+    f5OwnerPresent = f5IsOwner;
     ownerPresent = BigInt(turnkeyRaw) !== 0n;
-    addButton.disabled = true;
+    addButton.disabled = !(f5OwnerPresent && !ownerPresent);
     setStatus(
       "F5 account " + connectedOwnerAddress + " owner of Smart Wallet: " + f5IsOwner +
       "\\nTurnkey signer " + TURNKEY_OWNER + " owner of Smart Wallet: " + ownerPresent +
-      "\\nRead-only checks only. Owner changes remain disabled.",
+      "\\nOwner-add action is " + (f5OwnerPresent && !ownerPresent ? "available after capability verification." : "not available for this owner state."),
       f5IsOwner ? "good" : "warn"
     );
     return ownerPresent;
@@ -689,6 +691,7 @@ auditButton.addEventListener("click", async () => {
       const matches = normalizedAddress === expectedAddress;
       const onBase = chainId === BASE;
       const alreadyOwner = await checkOwner(sdkProvider);
+      addButton.disabled = !(matches && onBase && f5OwnerPresent && !alreadyOwner);
       capabilityStatus.textContent =
         "F5 READ-ONLY CHECK build: 2026-12-20-R2\\n" +
         "Connected Coinbase Wallet account: " + sdkAddress + "\\n" +
@@ -724,7 +727,8 @@ auditButton.addEventListener("click", async () => {
     try {
       const p = await getConnectedWallet();
       const already = await checkOwner(p);
-      if (already) return;
+      if (!f5OwnerPresent) throw new Error("The connected F5 account is not an existing owner of this Smart Wallet. No transaction was sent.");
+      if (already) { setStatus("The Turnkey signer is already an owner. No transaction is needed.", "good"); return; }
       const confirmed = window.confirm(
         "Add the existing Turnkey signer address\n"+TURNKEY_OWNER+
         "\nas an additional owner of Coinbase Smart Wallet\n"+WALLET+
