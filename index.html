@@ -990,7 +990,26 @@ button.addEventListener("click", async () => {
     if (!window.isSecureContext || !navigator.credentials) {
       throw new Error("WebAuthn is unavailable because this page is not in a secure browser context.");
     }
-    const { TurnkeyClient } = await import("https://esm.sh/@turnkey/core@2.13.2");
+    let turnkeyModule;
+    let primaryImportError = null;
+    try {
+      turnkeyModule = await import("https://cdn.jsdelivr.net/npm/@turnkey/core@2.13.2/+esm");
+    } catch (cdnError) {
+      primaryImportError = cdnError;
+      try {
+        turnkeyModule = await import("https://esm.unpkg.com/@turnkey/core@2.13.2");
+      } catch (fallbackError) {
+        throw new Error(
+          "Turnkey SDK could not load from either CDN. jsDelivr: " +
+          (primaryImportError?.message || String(primaryImportError)) +
+          " | UNPKG: " + (fallbackError?.message || String(fallbackError))
+        );
+      }
+    }
+    const { TurnkeyClient } = turnkeyModule;
+    if (typeof TurnkeyClient !== "function") {
+      throw new Error("The downloaded Turnkey Core module did not export TurnkeyClient.");
+    }
     const client = new TurnkeyClient({
       apiBaseUrl: "https://api.turnkey.com",
       organizationId: SUB_ORG_ID,
