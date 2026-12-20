@@ -523,13 +523,15 @@ auditButton.addEventListener("click", async () => {
   };
   const arg = TURNKEY_OWNER.slice(2).toLowerCase().padStart(64,"0");
   async function getConnectedWallet() {
-    const p = window.ethereum;
-    if (!p || typeof p.request !== "function") throw new Error("Coinbase Wallet provider is not available in this browser.");
+    const { createBaseAccountSDK } = await import("https://esm.sh/@base-org/account");
+    const sdk = createBaseAccountSDK({ appName: "Base Account Turnkey Owner Integration" });
+    const p = sdk.getProvider();
+    if (!p || typeof p.request !== "function") throw new Error("Base Account SDK provider is unavailable.");
     const accounts = await p.request({method:"eth_requestAccounts"});
-    if (!Array.isArray(accounts) || !accounts.length) throw new Error("No wallet account was returned.");
-    if (String(accounts[0]).toLowerCase() !== WALLET.toLowerCase()) throw new Error("Connected account does not match the existing Coinbase Smart Wallet address. No transaction was sent.");
+    if (!Array.isArray(accounts) || !accounts.length) throw new Error("No account was returned by the Base Account SDK.");
+    if (String(accounts[0]).toLowerCase() !== WALLET.toLowerCase()) throw new Error("Base Account SDK returned a different account: " + String(accounts[0]) + ". Expected the existing Coinbase Smart Wallet. No transaction was sent.");
     const chain = String(await p.request({method:"eth_chainId"})).toLowerCase();
-    if (chain !== BASE) throw new Error("Switch Coinbase Wallet to Base Mainnet (8453). No transaction was sent.");
+    if (chain !== BASE) throw new Error("Switch the Base Account SDK wallet to Base Mainnet (8453). No transaction was sent.");
     walletProvider = p;
     return p;
   }
