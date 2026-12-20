@@ -38,6 +38,8 @@ button.secondary{background:#283653;color:#e5edff}button:disabled{opacity:.55;cu
 <div id="diagnostics" class="status mono hidden" aria-live="polite"></div>
 <div id="walletStatus" class="status" role="status" aria-live="polite">Existing sub-organization inspection has not run.</div>
 <button id="inspect" class="secondary" disabled>Inspect existing sub-organization</button>
+<button id="inspectWalletAccounts" class="secondary" disabled>Inspect existing Turnkey wallet accounts</button>
+<div id="walletAccountResult" class="status mono">Wallet account inspection has not run.</div>
 <p class="small">Existing Turnkey sub-organization: <span class="mono">56ee14bc-1fe8-4548-99a5-519e56230a02</span><br>Turnkey user: <span class="mono">2b3429b0-38bf-42c5-9856-0d88a0b78d9a</span><br>Required Coinbase address: <span class="mono">0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</span><br>Network: Base Mainnet (8453)</p>
 </main>
 <script type="module">
@@ -62,7 +64,7 @@ function valueShape(value){
 }
 async function renderSession(){
  const {data,error}=await supabase.auth.getUser();
- if(error||!data.user){$("signedOut").classList.remove("hidden");$("signedIn").classList.add("hidden");$("inspect").disabled=true;status("Not signed in. Use the authorized Supabase owner email.");return;}
+ if(error||!data.user){$("signedOut").classList.remove("hidden");$("signedIn").classList.add("hidden");$("inspect").disabled=true;$("inspectWalletAccounts").disabled=true;status("Not signed in. Use the authorized Supabase owner email.");return;}
  $("signedOut").classList.add("hidden");$("signedIn").classList.remove("hidden");$("inspect").disabled=false;
  $("identity").textContent="User ID: "+data.user.id+"\nEmail: "+(data.user.email||"not provided");
  status("Supabase owner session verified. Turnkey authentication is a separate step.");
@@ -72,6 +74,17 @@ $("sendLink").addEventListener("click",async()=>{
  $("sendLink").disabled=true;status("Requesting secure sign-in link…");
  try{const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname,shouldCreateUser:false}});if(error)throw error;status("If this email is authorized, a sign-in link has been sent. Open it on this device.");}
  catch(e){status("Sign-in failed: "+(e?.message||String(e)),true);}finally{$("sendLink").disabled=false;}
+});
+$("inspectWalletAccounts").addEventListener("click",async()=>{
+ $("inspectWalletAccounts").disabled=true;
+ $("walletAccountResult").textContent="Reading existing Turnkey wallets and their derived accounts…";
+ try{
+  const {data,error}=await supabase.functions.invoke("turnkey-existing-wallet-check",{body:{}});
+  if(error)throw error;
+  $("walletAccountResult").textContent=JSON.stringify(data,null,2);
+ }catch(e){
+  $("walletAccountResult").textContent="Wallet account inspection failed: "+(e?.message||String(e));
+ }finally{$("inspectWalletAccounts").disabled=false;}
 });
 $("inspect").addEventListener("click",async()=>{
  $("inspect").disabled=true;$("walletStatus").textContent="Reading existing sub-organization…";
