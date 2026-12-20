@@ -29,16 +29,16 @@
 <main>
   <div class="mark" aria-hidden="true">B</div>
   <h1>Base Wallet — Add Turnkey Owner</h1>
-  <p>Keep your existing Coinbase F5 account connected on Base Mainnet. The page separately detects the delegated Smart Wallet and checks whether F5 is authorized to manage its owners.</p>
+  <p>Open this page inside the Coinbase/Base mobile app and connect the existing delegated Smart Wallet account directly on Base Mainnet. The page verifies the connected account's EIP-7702 delegation and simulates the owner update before requesting your approval.</p>
 
   <section class="panel" id="turnkeyOwnerIntegration">
     <div class="label">Add existing Turnkey signer to Coinbase Smart Wallet</div>
-    <p>Keep F5 connected on Base Mainnet. The inspection checks both known addresses for the expected EIP-7702 delegation, then reads the delegated wallet owner registry separately. F5 can submit an owner update only if the registry confirms F5 is already an authorized owner.</p>
-    <div class="value">Known account A (F5): 0x177D739935664B6eE0B368e8add1E17cD75336F5\n    Known account B: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
+    <p>Connect the existing delegated Smart Wallet in the Coinbase/Base mobile app. This page requires the connected account itself to be 0x4973…5789, verifies its EIP-7702 delegation, reads its owner registry, and tests the self-call authorization before enabling the owner update.</p>
+    <div class="value">Required connected Smart Wallet: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
     <div class="value">Turnkey signer to add: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
     <div class="value">Network: Base Mainnet (8453)</div>
     <button id="turnkeyInspectOwners" class="secondary" type="button">Inspect current Smart Wallet owners</button>
-    <pre class="value" id="turnkeyOwnersList" aria-live="polite">Connect F5 on Base Mainnet, then inspect the delegated wallet and verify F5 owner authorization.</pre>
+    <pre class="value" id="turnkeyOwnersList" aria-live="polite">Open inside the Coinbase/Base app, connect 0x4973…5789 on Base Mainnet, then inspect its owner registry and self-call authorization.</pre>
     <button id="turnkeyAddOwner" type="button" disabled>Add Turnkey signer as owner</button>
     <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Waiting for the Smart Wallet owner inspection. No transaction has been sent.</pre>
   </section>
@@ -655,7 +655,7 @@ auditButton.addEventListener("click", async () => {
   async function getProviderAndVerify() {
     const sdk = window.__coinbaseWalletSdk;
     if (!sdk || typeof sdk.getProvider !== "function") {
-      throw new Error("The Coinbase Wallet SDK is not initialized. Use Connect Coinbase Smart Wallet session first.");
+      throw new Error("The Coinbase Wallet SDK is not initialized. Open this page inside the Coinbase/Base app, then connect the Smart Wallet.");
     }
     const p = sdk.getProvider();
     if (!p || typeof p.request !== "function") throw new Error("Coinbase Wallet provider is unavailable.");
@@ -665,31 +665,22 @@ auditButton.addEventListener("click", async () => {
     }
     const connected = String(accounts?.[0] || "");
     const chain = String(await p.request({ method: "eth_chainId" })).toLowerCase();
-    if (chain !== BASE) throw new Error("Switch Coinbase Wallet to Base Mainnet (8453). No transaction was sent.");
-
-    if (connected.toLowerCase() !== WALLET_CANDIDATES[0].address.toLowerCase()) {
-      throw new Error("This page is configured for your F5 account, but Coinbase exposes " + (connected || "no account") + ". No transaction was sent.");
+    if (chain !== BASE) throw new Error("Switch the Coinbase/Base app to Base Mainnet (8453). No transaction was sent.");
+    const required = WALLET_CANDIDATES[1].address.toLowerCase();
+    if (connected.toLowerCase() !== required) {
+      throw new Error("The connected account must be the existing delegated Smart Wallet 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789. The app currently exposes " + (connected || "no account") + ". No transaction was sent.");
     }
-    const inspected = [];
-    for (const candidate of WALLET_CANDIDATES) {
-      const code = await p.request({ method: "eth_getCode", params: [candidate.address, "latest"] });
-      if (typeof code !== "string" || !/^0x[0-9a-fA-F]*$/.test(code)) {
-        throw new Error("Base returned invalid code for " + candidate.label + " (" + candidate.address + ").");
-      }
-      const isExpectedDelegation = code.toLowerCase().startsWith("0xef0100") &&
-        code.toLowerCase().slice(8) === EXPECTED_DELEGATE.slice(2);
-      inspected.push({ ...candidate, code, isExpectedDelegation });
+    const code = await p.request({ method: "eth_getCode", params: [connected, "latest"] });
+    if (typeof code !== "string" || !/^0x[0-9a-fA-F]*$/.test(code)) {
+      throw new Error("Base returned invalid account code. No transaction was sent.");
     }
-    const delegated = inspected.filter(item => item.isExpectedDelegation);
-    if (delegated.length === 0) {
-      const details = inspected.map(item => item.label + " " + item.address + " code: " + item.code).join("\\n");
-      throw new Error("Neither known account currently has the expected Coinbase EIP-7702 delegation. Read-only results:\\n" + details + "\\nNo transaction was sent.");
+    const isExpectedDelegation = code.toLowerCase().startsWith("0xef0100") &&
+      code.toLowerCase().slice(8) === EXPECTED_DELEGATE.slice(2);
+    if (!isExpectedDelegation) {
+      throw new Error("The connected 0x4973…5789 account does not currently have the expected Coinbase EIP-7702 delegation. No transaction was sent.");
     }
-    if (delegated.length !== 1) {
-      throw new Error("Expected exactly one delegated wallet candidate, found " + delegated.length + ". No transaction was sent.");
-    }
-    activeWallet = delegated[0].address;
-    activeWalletLabel = delegated[0].label;
+    activeWallet = connected;
+    activeWalletLabel = "Connected Coinbase Smart Wallet (self-call)";
     connectedSigner = connected;
     return p;
   }
@@ -716,36 +707,51 @@ auditButton.addEventListener("click", async () => {
     addButton.disabled = true;
     inspectionPassed = false;
     inspectedOwners = [];
-    ownersOutput.textContent = "Checking both known addresses for the Coinbase delegation, then reading the connected account owner registry…";
+    ownersOutput.textContent = "Verifying the connected mobile Smart Wallet, EIP-7702 delegation, and owner registry…";
     ownersOutput.className = "value";
     const p = await getProviderAndVerify();
     const owners = await readOwners(p);
     const turnkeyPresent = owners.some(o => o.bytes.length === 64 && o.bytes.slice(24) === TURNKEY_OWNER.slice(2).toLowerCase());
-    connectedIsOwner = owners.some(o => o.bytes.length === 64 && /^0{24}[0-9a-f]{40}$/.test(o.bytes) && o.bytes.slice(24) === connectedSigner.slice(2).toLowerCase());
+    const selfCallData = ADD_SELECTOR + ownerArg;
+    let selfCallAuthorized = false;
+    let selfCallError = "";
+    if (!turnkeyPresent) {
+      try {
+        await p.request({
+          method: "eth_call",
+          params: [{ from: connectedSigner, to: activeWallet, value: "0x0", data: selfCallData }, "latest"]
+        });
+        selfCallAuthorized = true;
+      } catch (error) {
+        selfCallError = error?.message || String(error);
+      }
+    }
     const lines = [
-      "Connected Coinbase account (F5): " + connectedSigner,
-      "Delegated wallet owner registry: " + activeWallet + " (" + activeWalletLabel + ")",
+      "Connected Coinbase/Base app account: " + connectedSigner,
+      "Delegated Smart Wallet: " + activeWallet,
       "Network: Base Mainnet (8453)",
-      "Coinbase EIP-7702 delegation: verified on delegated wallet",
-      "F5 is a registered owner: " + connectedIsOwner,
+      "Coinbase EIP-7702 delegation: verified",
+      "Connected account is the delegated wallet itself: true",
       "Current owner entries (" + owners.length + "):",
       ...(owners.length ? owners.map(o => o.display) : ["No owners returned."]),
-      "Turnkey signer already present: " + turnkeyPresent
+      "Turnkey signer already present: " + turnkeyPresent,
+      "Self-call authorization simulation: " + (turnkeyPresent ? "not needed" : selfCallAuthorized ? "SUCCESS" : "FAILED"),
+      ...(selfCallError ? ["Simulation error: " + selfCallError] : [])
     ];
     ownersOutput.textContent = lines.join("\n");
-    ownersOutput.className = "value " + (turnkeyPresent ? "good" : "warn");
+    ownersOutput.className = "value " + (turnkeyPresent || selfCallAuthorized ? "good" : "warn");
     inspectedProvider = p;
     inspectedOwners = owners;
     inspectionPassed = true;
     if (turnkeyPresent) {
       addButton.disabled = true;
       setStatus("Turnkey signer is already registered as an owner. No transaction is needed.", "good");
-    } else if (connectedIsOwner) {
+    } else if (selfCallAuthorized) {
       addButton.disabled = false;
-      setStatus("F5 is a registered owner. You may request the owner update from F5 to the delegated wallet; Coinbase must approve it.", "good");
+      setStatus("The connected delegated Smart Wallet passed the addOwnerAddress self-call simulation. You may request the owner update; review the Coinbase app approval carefully.", "good");
     } else {
       addButton.disabled = true;
-      setStatus("F5 is not listed as an owner of the delegated wallet. It cannot authorize the owner update. No transaction was sent.", "warn");
+      setStatus("The delegated wallet did not pass the self-call simulation. No transaction was sent. " + selfCallError, "warn");
     }
   }
   inspectButton.addEventListener("click", async () => {
@@ -765,16 +771,19 @@ auditButton.addEventListener("click", async () => {
   addButton.addEventListener("click", async () => {
     addButton.disabled = true;
     try {
-      if (!inspectionPassed || !inspectedProvider || !connectedIsOwner) {
-        throw new Error("F5 has not been verified as an owner. Run the owner inspection successfully before submitting.");
+      if (!inspectionPassed || !inspectedProvider || !connectedSigner || connectedSigner.toLowerCase() !== activeWallet.toLowerCase()) {
+        throw new Error("The connected delegated Smart Wallet has not passed inspection. Run the owner inspection successfully before submitting.");
       }
       const p = await getProviderAndVerify();
       const latestOwners = await readOwners(p);
       const alreadyPresent = latestOwners.some(o =>
         o.bytes.length === 64 && o.bytes.slice(24) === TURNKEY_OWNER.slice(2).toLowerCase()
       );
-      const stillOwner = latestOwners.some(o => o.bytes.length === 64 && /^0{24}[0-9a-f]{40}$/.test(o.bytes) && o.bytes.slice(24) === connectedSigner.slice(2).toLowerCase());
-      if (!stillOwner) throw new Error("F5 is no longer listed as an owner. No transaction was sent.");
+      if (connectedSigner.toLowerCase() !== activeWallet.toLowerCase()) throw new Error("The connected account is no longer the delegated wallet itself. No transaction was sent.");
+      await p.request({
+        method: "eth_call",
+        params: [{ from: connectedSigner, to: activeWallet, value: "0x0", data: ADD_SELECTOR + ownerArg }, "latest"]
+      });
       if (alreadyPresent) {
         inspectedOwners = latestOwners;
         ownersOutput.textContent = latestOwners.map(o => o.display).join("\n") + "\nTurnkey signer already present: true";
@@ -784,8 +793,8 @@ auditButton.addEventListener("click", async () => {
       const data = ADD_SELECTOR + ownerArg;
       const approved = window.confirm(
         "You are about to add this existing Turnkey signer as an owner of the verified delegated Smart Wallet on Base Mainnet.\n\n" +
-        "FROM (connected Coinbase F5 account): " + connectedSigner + "\n" +
-        "TO (verified delegated Smart Wallet): " + activeWallet + "\n" +
+        "FROM (connected delegated Smart Wallet itself): " + connectedSigner + "\n" +
+        "TO (same delegated Smart Wallet; self-call): " + activeWallet + "\n" +
         "FUNCTION: addOwnerAddress(address)\n" +
         "NEW OWNER: " + TURNKEY_OWNER + "\n\n" +
         "This is an owner-management transaction. It does not transfer tokens or grant token allowances. Continue only if the Coinbase Wallet prompt matches this account and network."
