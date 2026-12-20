@@ -604,6 +604,13 @@ auditButton.addEventListener("click", async () => {
     const codeHex = code.toLowerCase();
     const is7702Delegation = /^0xef0100[0-9a-f]{40}$/.test(codeHex);
     const delegationTarget = is7702Delegation ? "0x" + codeHex.slice(8) : null;
+    const implementationSlot = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
+    const implementationRaw = await p.request({method:"eth_getStorageAt",params:[WALLET,implementationSlot,"latest"]});
+    const implementationAddress = typeof implementationRaw === "string" && /^0x[0-9a-fA-F]{64}$/.test(implementationRaw)
+      ? "0x" + implementationRaw.slice(-40) : null;
+    const nonceTrackerRaw = await p.request({method:"eth_call",params:[{to:WALLET,data:"0x5c60da1b"},"latest"]}).catch(() => null);
+    const nonceTrackerAddress = typeof nonceTrackerRaw === "string" && /^0x[0-9a-fA-F]{64}$/.test(nonceTrackerRaw)
+      ? "0x" + nonceTrackerRaw.slice(-40) : null;
     const countRaw = await p.request({method:"eth_call",params:[{to:WALLET,data:NEXT_OWNER_INDEX_SELECTOR},"latest"]});
     if (typeof countRaw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(countRaw)) {
       throw new Error("The wallet returned an invalid nextOwnerIndex response.");
@@ -624,8 +631,13 @@ auditButton.addEventListener("click", async () => {
         ? "EIP-7702 delegation detected. Delegate target: " + delegationTarget + "\\n" +
           (delegationTarget === "0x7702cb554e6bfb442cb743a7df23154544a7176c"
             ? "Delegate target matches Coinbase/Base EIP7702Proxy.\\n"
-            : "Delegate target does NOT match the published Coinbase/Base EIP7702Proxy address. Do not submit an owner change until this target is identified.\\n")
+            : "Delegate target does NOT match the published Coinbase/Base EIP7702Proxy address. Stop before any owner change.\\n")
         : "EIP-7702 delegation designator: not detected.\\n") +
+      "ERC-1967 implementation storage slot: " + implementationSlot + "\\n" +
+      "Implementation slot raw value: " + String(implementationRaw) + "\\n" +
+      "Resolved implementation address: " + String(implementationAddress) + "\\n" +
+      "Proxy nonceTracker() response: " + String(nonceTrackerRaw) + "\\n" +
+      "Resolved nonce tracker address: " + String(nonceTrackerAddress) + "\\n" +
       "Next owner index: " + nextIndex + "\\n" +
       (owners.length ? owners.join("\\n") : "No owner indexes returned.");
   }
