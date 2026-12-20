@@ -96,6 +96,14 @@
     <pre class="value" id="turnkeyInspectionResult" style="white-space:pre-wrap;overflow-wrap:anywhere">Not run yet.</pre>
   </section>
 
+  <section class="panel" id="turnkeyExistingWallets">
+    <div class="label">Read-only existing Turnkey wallet-account inspection</div>
+    <p>Checks wallet accounts already present in the existing Turnkey sub-organization and compares them with your existing Coinbase Smart Wallet address. No wallet is created, imported, modified, or funded.</p>
+    <button id="runTurnkeyWalletCheck" class="secondary" type="button">Inspect Existing Turnkey Wallet Accounts</button>
+    <div class="value" id="turnkeyWalletCheckStatus" aria-live="polite">Ready. Uses the existing Supabase session.</div>
+    <pre class="value" id="turnkeyWalletCheckResult" style="white-space:pre-wrap;overflow-wrap:anywhere">Not run yet.</pre>
+  </section>
+
   <section class="panel" id="turnkeyOwnerIntegration">
     <div class="label">Turnkey signer integration</div>
     <p>Add the existing Turnkey signer as an additional owner of the existing Coinbase Smart Wallet. This does not create a wallet, move funds, approve tokens, or grant a spending allowance.</p>
@@ -706,6 +714,50 @@ inspectionButton.addEventListener("click", async () => {
     inspectionStatus.className = "value bad";
   } finally {
     inspectionButton.disabled = false;
+  }
+});
+
+const walletCheckButton = document.getElementById("runTurnkeyWalletCheck");
+const walletCheckStatus = document.getElementById("turnkeyWalletCheckStatus");
+const walletCheckResult = document.getElementById("turnkeyWalletCheckResult");
+
+walletCheckButton.addEventListener("click", async () => {
+  walletCheckButton.disabled = true;
+  walletCheckStatus.textContent = "Checking your existing Supabase session…";
+  walletCheckStatus.className = "value";
+  walletCheckResult.textContent = "Waiting for read-only Turnkey wallet-account inventory…";
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    const accessToken = data.session?.access_token;
+    if (!accessToken) {
+      walletCheckStatus.textContent = "No active Supabase session. The earlier inspection succeeded, so do not request another recovery email yet; first check whether this page still has its signed-in session.";
+      walletCheckStatus.className = "value warn";
+      return;
+    }
+    const response = await fetch(SUPABASE_URL + "/functions/v1/turnkey-existing-wallet-check", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + accessToken,
+        "apikey": SUPABASE_PUBLISHABLE_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({})
+    });
+    const result = await response.json().catch(() => ({ error: "The function returned a non-JSON response." }));
+    walletCheckResult.textContent = JSON.stringify(result, null, 2);
+    if (!response.ok || result.ok === false) {
+      walletCheckStatus.textContent = "Wallet-account inspection returned HTTP " + response.status + ". Review the response below.";
+      walletCheckStatus.className = "value warn";
+    } else {
+      walletCheckStatus.textContent = "Read-only wallet-account inspection completed.";
+      walletCheckStatus.className = "value good";
+    }
+  } catch (error) {
+    walletCheckStatus.textContent = "Wallet-account inspection failed: " + (error?.message || String(error));
+    walletCheckStatus.className = "value bad";
+  } finally {
+    walletCheckButton.disabled = false;
   }
 });
 
