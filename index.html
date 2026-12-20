@@ -123,8 +123,8 @@
 
   <section class="panel" id="turnkeyPasskeySession">
     <div class="label">Existing Turnkey passkey — domain compatibility check</div>
-    <p class="warn">The existing Primary passkey was registered in Turnkey's own domain. This page runs on msalmon2022.github.io, a different WebAuthn relying-party domain. Browser security does not allow a passkey registered for one domain to authenticate another domain.</p>
-    <p>This means the previous “Authenticate Existing Turnkey Passkey &amp; Test Signer” button could not reliably use your existing Primary passkey here. I have removed that misleading test rather than ask you to create another passkey or wallet.</p>
+    <p class="warn">The exact WebAuthn relying-party ID (RP ID) for the existing Primary passkey has not yet been verified. Turnkey's allowed-origin setting and the browser's RP ID restriction are separate checks, so we should not assume this GitHub Pages origin is blocked until we inspect the actual configuration.</p>
+    <p>The previous server-side message-signing test is being retired: it used parent-organization API credentials, which are read-only inside this sub-organization. The next valid test must authenticate as the existing sub-organization user with the existing passkey or an authorized session. No new passkey or wallet is needed.</p>
     <div class="value">Existing sub-organization: 56ee14bc-1fe8-4548-99a5-519e56230a02</div>
     <div class="value">Existing signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
     <div class="value warn">Next technical requirement: authenticate through a Turnkey-supported flow on the passkey's registered domain, then establish narrowly scoped authorization for this existing sub-organization. The parent organization's API credentials alone are not authorized to sign in the sub-organization.</div>
@@ -909,56 +909,6 @@ walletCheckButton.addEventListener("click", async () => {
 });
 
 
-const signerTestButton = document.createElement("button");
-signerTestButton.type = "button";
-signerTestButton.className = "secondary";
-signerTestButton.id = "runTurnkeySignerTest";
-signerTestButton.textContent = "Test Existing Turnkey Signer (message only)";
-walletCheckButton.insertAdjacentElement("afterend", signerTestButton);
-const signerTestStatus = document.createElement("div");
-signerTestStatus.className = "value";
-signerTestStatus.id = "turnkeySignerTestStatus";
-signerTestStatus.textContent = "Not run. This test signs a fixed message only; it cannot send a transaction or move assets.";
-signerTestButton.insertAdjacentElement("afterend", signerTestStatus);
-signerTestButton.addEventListener("click", async () => {
-  signerTestButton.disabled = true;
-  signerTestStatus.textContent = "Checking your active Supabase session…";
-  signerTestStatus.className = "value";
-  try {
-    const { data, error } = await supabase.auth.getSession();
-    if (error) throw error;
-    const accessToken = data.session?.access_token;
-    if (!accessToken) {
-      signerTestStatus.textContent = "No active Supabase session. Do not request another recovery email yet; first restore the existing signed-in session.";
-      signerTestStatus.className = "value warn";
-      return;
-    }
-    signerTestStatus.textContent = "Requesting a fixed-message signature from the existing Turnkey signer…";
-    const response = await fetch(SUPABASE_URL + "/functions/v1/turnkey-signer-message-test", {
-      method: "POST",
-      headers: {
-        "Authorization": "Bearer " + accessToken,
-        "apikey": SUPABASE_PUBLISHABLE_KEY,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({})
-    });
-    const result = await response.json().catch(() => ({ error: "The function returned a non-JSON response." }));
-    signerTestStatus.textContent = JSON.stringify(result, null, 2);
-    if (!response.ok || result.ok === false) {
-      signerTestStatus.className = "value warn";
-    } else if (result.signatureVerified === true || result.recoveredAddress?.toLowerCase() === "0xc8849f32bd8e5f42923b9c16ecac48d09fe371da") {
-      signerTestStatus.className = "value good";
-    } else {
-      signerTestStatus.className = "value warn";
-    }
-  } catch (error) {
-    signerTestStatus.textContent = "Signer test failed: " + (error?.message || String(error));
-    signerTestStatus.className = "value bad";
-  } finally {
-    signerTestButton.disabled = false;
-  }
-});
 
 document.getElementById("copySupabaseAccessToken").addEventListener("click", async () => {
   const { data, error } = await supabase.auth.getSession();
