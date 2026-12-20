@@ -758,60 +758,6 @@ walletCheckButton.addEventListener("click", async () => {
   }
 });
 
-const turnkeyCheckOwnerButton = document.getElementById("turnkeyCheckOwner");
-const turnkeyOwnerStatus = document.getElementById("turnkeyOwnerStatus");
-const COINBASE_SMART_WALLET = "0x49730Bde4D92d24C7b25Fb03bcB47c6593605789";
-const TURNKEY_SIGNER_ADDRESS = "0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA";
-const IS_OWNER_ADDRESS_SELECTOR = "0xa2e1a8d8";
-
-turnkeyCheckOwnerButton.addEventListener("click", async () => {
-  turnkeyCheckOwnerButton.disabled = true;
-  turnkeyOwnerStatus.className = "value";
-  turnkeyOwnerStatus.textContent = "Checking wallet connection, Base Mainnet, and deployed smart-account code…";
-  try {
-    if (!provider) throw new Error("No browser wallet provider is available. Connect Coinbase Wallet first.");
-    const chainId = String(await provider.request({ method: "eth_chainId" })).toLowerCase();
-    if (chainId !== BASE_CHAIN_ID) throw new Error("The connected wallet is not on Base Mainnet (chain ID 8453). Switch networks, then retry.");
-    const accounts = await provider.request({ method: "eth_accounts" });
-    if (!Array.isArray(accounts) || accounts.length === 0) throw new Error("No wallet is connected. Connect the existing Coinbase Smart Wallet first.");
-    if (String(accounts[0]).toLowerCase() !== COINBASE_SMART_WALLET.toLowerCase()) {
-      throw new Error("The connected account does not match the configured Coinbase Smart Wallet. No contract call was made.");
-    }
-    const code = await provider.request({ method: "eth_getCode", params: [COINBASE_SMART_WALLET, "latest"] });
-    if (typeof code !== "string" || code === "0x" || /^0x0*$/.test(code)) {
-      throw new Error("No deployed contract code was returned at the configured wallet address on Base. Stopping without interpreting an owner result.");
-    }
-    const encodedSigner = TURNKEY_SIGNER_ADDRESS.slice(2).toLowerCase().padStart(64, "0");
-    const raw = await provider.request({
-      method: "eth_call",
-      params: [{ to: COINBASE_SMART_WALLET, data: IS_OWNER_ADDRESS_SELECTOR + encodedSigner }, "latest"]
-    });
-    if (typeof raw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(raw)) {
-      throw new Error("The wallet returned an unexpected response for isOwnerAddress(address).");
-    }
-    const isOwner = BigInt(raw) === 1n;
-    const result = {
-      ok: true,
-      readOnly: true,
-      chainId: 8453,
-      smartWallet: COINBASE_SMART_WALLET,
-      smartWalletCodePresent: true,
-      turnkeySigner: TURNKEY_SIGNER_ADDRESS,
-      isTurnkeySignerAlreadyAnOwner: isOwner,
-      contractMethod: "isOwnerAddress(address)",
-      contractCall: "eth_call",
-      transactionSubmitted: false
-    };
-    turnkeyOwnerStatus.textContent = JSON.stringify(result, null, 2);
-    turnkeyOwnerStatus.className = "value " + (isOwner ? "good" : "warn");
-  } catch (error) {
-    turnkeyOwnerStatus.textContent = "Read-only owner check did not complete: " + (error?.message || String(error));
-    turnkeyOwnerStatus.className = "value warn";
-  } finally {
-    turnkeyCheckOwnerButton.disabled = false;
-  }
-});
-
 document.getElementById("copySupabaseAccessToken").addEventListener("click", async () => {
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session?.access_token) {
