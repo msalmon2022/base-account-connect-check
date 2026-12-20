@@ -32,17 +32,15 @@
   <p>Connect your Coinbase Smart Wallet through the Coinbase Wallet SDK, confirm its address and Base Mainnet, then read public USDC and vault balances from Base.</p>
 
   <section class="panel" id="turnkeyOwnerIntegration">
-    <div class="label">Turnkey signer integration — F5 read-only inspection</div>
-    <p>Inspects F5 on Base Mainnet for EIP-7702 delegation. It does not query an assumed owner registry. This build is read-only.</p>
-    <div class="value">Coinbase Smart Wallet: 0x177D739935664B6eE0B368e8add1E17cD75336F5</div>
-    <div class="value">Existing Turnkey signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
-    <button id="turnkeyCheckOwner" class="secondary" type="button">Inspect F5 account type</button>
-    <button id="turnkeyInspectOwners" class="secondary" type="button">Inspect F5 EIP-7702 status (read-only)</button>
-    <pre class="value" id="turnkeyOwnersList" aria-live="polite">F5 account status has not been inspected.</pre>
-    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Check F5 EIP-7702 wallet capabilities (read-only)</button>
-    <pre class="value" id="turnkeyCapabilitiesStatus" aria-live="polite">Transaction capabilities have not been checked.</pre>
-    <button id="turnkeyAddOwner" type="button" disabled title="First verify the connected F5 account is an existing wallet owner and the Turnkey signer is not already an owner">Owner changes disabled in read-only inspection</button>
-    <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Not checked yet. Connect F5 on Base Mainnet first. Read-only inspection only.</pre>
+    <div class="label">Add existing Turnkey signer to F5 Coinbase Smart Wallet</div>
+    <p>Connect the existing F5 account on Base Mainnet, inspect its current on-chain owners, then submit one owner-add transaction. This does not create a wallet, change the Coinbase account, approve tokens, or transfer assets.</p>
+    <div class="value">Smart account: 0x177D739935664B6eE0B368e8add1E17cD75336F5</div>
+    <div class="value">Turnkey signer to add: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
+    <div class="value">Network: Base Mainnet (8453)</div>
+    <button id="turnkeyInspectOwners" class="secondary" type="button">Inspect current F5 owners</button>
+    <pre class="value" id="turnkeyOwnersList" aria-live="polite">Connect the existing Coinbase wallet session, then inspect owners.</pre>
+    <button id="turnkeyAddOwner" type="button" disabled>Add Turnkey signer as owner</button>
+    <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Waiting for the F5 owner inspection. No transaction has been sent.</pre>
   </section>
 
   <section class="panel" id="supabaseRecoveryRequest">
@@ -600,232 +598,222 @@ auditButton.addEventListener("click", async () => {
   const WALLET = "0x177D739935664B6eE0B368e8add1E17cD75336F5";
   const TURNKEY_OWNER = "0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA";
   const BASE = "0x2105";
-  // This module independently verifies the connected Smart Wallet address.
-  const EXPECTED_ADDRESS = WALLET.toLowerCase();
-  const READ_SELECTOR = "0xa2e1a8d8";
-  const ADD_SELECTOR = "0x0f0f3f24";
+  const EXPECTED_DELEGATE = "0x7702cb554e6bfb442cb743a7df23154544a7176c";
+  const ADD_SELECTOR = "0x0f0f3f24"; // addOwnerAddress(address)
   const NEXT_OWNER_INDEX_SELECTOR = "0xd948fd2e";
   const OWNER_AT_INDEX_SELECTOR = "0x8ea69029";
-  const status = document.getElementById("turnkeyOwnerStatus");
-  const checkButton = document.getElementById("turnkeyCheckOwner");
-  const inspectOwnersButton = document.getElementById("turnkeyInspectOwners");
-  const ownersList = document.getElementById("turnkeyOwnersList");
-  const capabilityButton = document.getElementById("turnkeyCheckCapabilities");
-  const capabilityStatus = document.getElementById("turnkeyCapabilitiesStatus");
+  const ownersOutput = document.getElementById("turnkeyOwnersList");
+  const statusOutput = document.getElementById("turnkeyOwnerStatus");
+  const inspectButton = document.getElementById("turnkeyInspectOwners");
   const addButton = document.getElementById("turnkeyAddOwner");
-  let walletProvider = null;
-  let ownerPresent = null;
-  let f5OwnerPresent = false;
-  let capabilityVerified = false;
-  let connectedOwnerAddress = null;
-  const setStatus = (message, kind="") => {
-    status.textContent = message;
-    status.className = "value " + kind;
+  const ownerArg = TURNKEY_OWNER.slice(2).toLowerCase().padStart(64, "0");
+  let inspectedProvider = null;
+  let inspectedOwners = [];
+  let inspectionPassed = false;
+
+  const setStatus = (message, kind = "") => {
+    statusOutput.textContent = message;
+    statusOutput.className = "value " + kind;
   };
-  const arg = TURNKEY_OWNER.slice(2).toLowerCase().padStart(64,"0");
-  async function getConnectedWallet() {
-    // Reuse the Coinbase Wallet CAIP-25 session created by the main Connect button.
-    const sdk = window.__coinbaseWalletSdk;
-    if (!sdk || typeof sdk.getProvider !== "function") {
-      throw new Error("The Coinbase Wallet SDK provider is not initialized. Refresh the page and connect first.");
+  const decodeUint = (raw) => {
+    if (typeof raw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(raw)) {
+      throw new Error("The wallet returned an invalid uint256 response.");
     }
-    const p = sdk.getProvider();
-    if (!p || typeof p.request !== "function") {
-      throw new Error("The Coinbase Wallet SDK provider could not be initialized.");
+    return BigInt(raw);
+  };
+  const decodeDynamicBytes = (raw) => {
+    if (typeof raw !== "string" || !/^0x[0-9a-fA-F]+$/.test(raw)) {
+      throw new Error("The owner registry returned invalid ABI data.");
     }
-    let accounts = await p.request({ method: "eth_accounts" });
-    if (!Array.isArray(accounts) || accounts.length === 0) {
-      accounts = await p.request({ method: "eth_requestAccounts" });
-    }
-    const connected = Array.isArray(accounts) && accounts.length ? String(accounts[0]) : "";
-    if (!/^0x[0-9a-fA-F]{40}$/.test(connected)) {
-      throw new Error("Coinbase Wallet SDK did not return a valid EVM account. No transaction was sent.");
-    }
-    if (connected.toLowerCase() !== WALLET.toLowerCase()) {
-      throw new Error("Coinbase Wallet SDK returned " + connected + ", not the configured Smart Wallet " + WALLET + ". Stop here; no transaction was sent.");
-    }
-    const chain = String(await p.request({ method: "eth_chainId" })).toLowerCase();
-    if (chain !== BASE) throw new Error("The Smart Wallet is not connected to Base Mainnet (8453). No transaction was sent.");
-    connectedOwnerAddress = connected;
-    walletProvider = p;
-    return p;
-  }
-  function decodeDynamicBytes(raw) {
-    if (typeof raw !== "string" || !/^0x[0-9a-fA-F]+$/.test(raw)) throw new Error("Invalid ownerAtIndex response.");
     const hex = raw.slice(2);
-    if (hex.length < 128) throw new Error("Owner registry returned truncated bytes.");
+    if (hex.length < 128) throw new Error("The owner registry response was truncated.");
     const offset = Number(BigInt("0x" + hex.slice(0, 64)));
-    if (!Number.isSafeInteger(offset) || offset < 32) throw new Error("Invalid ABI offset in ownerAtIndex response.");
+    if (!Number.isSafeInteger(offset) || offset < 32) throw new Error("Invalid owner registry ABI offset.");
     const lengthStart = offset * 2;
     const length = Number(BigInt("0x" + hex.slice(lengthStart, lengthStart + 64)));
     if (!Number.isSafeInteger(length) || length < 0 || length > 4096) throw new Error("Invalid owner byte length.");
     const dataStart = lengthStart + 64;
     const ownerHex = hex.slice(dataStart, dataStart + length * 2);
-    if (ownerHex.length !== length * 2) throw new Error("Truncated owner bytes.");
-    return ownerHex;
-  }
-  function describeOwner(ownerHex, index) {
-    if (!ownerHex) return "Index " + index + ": empty (removed or unused)";
-    if (ownerHex.length === 64 && /^0{24}[0-9a-fA-F]{40}$/.test(ownerHex)) {
-      return "Index " + index + ": Ethereum address 0x" + ownerHex.slice(24);
+    if (ownerHex.length !== length * 2) throw new Error("Owner registry returned truncated owner data.");
+    return ownerHex.toLowerCase();
+  };
+  const formatOwner = (ownerHex, index) => {
+    if (!ownerHex) return "Index " + index + ": empty";
+    if (ownerHex.length === 64 && /^0{24}[0-9a-f]{40}$/.test(ownerHex)) {
+      return "Index " + index + ": 0x" + ownerHex.slice(24);
     }
-    if (ownerHex.length === 128) {
-      return "Index " + index + ": passkey public key (64 bytes; x=0x" + ownerHex.slice(0,64) + ", y=0x" + ownerHex.slice(64) + ")";
+    if (ownerHex.length === 128) return "Index " + index + ": passkey public key (64 bytes)";
+    return "Index " + index + ": unrecognized owner data (" + ownerHex.length / 2 + " bytes)";
+  };
+  async function getProviderAndVerify() {
+    const sdk = window.__coinbaseWalletSdk;
+    if (!sdk || typeof sdk.getProvider !== "function") {
+      throw new Error("The Coinbase Wallet SDK is not initialized. Use the page's Connect Coinbase Smart Wallet session button first.");
     }
-    return "Index " + index + ": unrecognized owner data (" + ownerHex.length / 2 + " bytes): 0x" + ownerHex;
+    const p = sdk.getProvider();
+    if (!p || typeof p.request !== "function") throw new Error("Coinbase Wallet provider is unavailable.");
+    let accounts = await p.request({ method: "eth_accounts" });
+    if (!Array.isArray(accounts) || accounts.length === 0) {
+      accounts = await p.request({ method: "eth_requestAccounts" });
+    }
+    const connected = String(accounts?.[0] || "");
+    if (connected.toLowerCase() !== WALLET.toLowerCase()) {
+      throw new Error("Connected account is " + (connected || "none") + ", not the configured F5 account " + WALLET + ". No transaction was sent.");
+    }
+    const chain = String(await p.request({ method: "eth_chainId" })).toLowerCase();
+    if (chain !== BASE) throw new Error("Switch Coinbase Wallet to Base Mainnet (8453). No transaction was sent.");
+    const code = await p.request({ method: "eth_getCode", params: [WALLET, "latest"] });
+    if (typeof code !== "string" || !/^0x[0-9a-fA-F]*$/.test(code)) {
+      throw new Error("Base returned invalid account code for F5.");
+    }
+    const delegation = code.toLowerCase();
+    if (!delegation.startsWith("0xef0100") || delegation.slice(8) !== EXPECTED_DELEGATE.slice(2)) {
+      throw new Error("F5 is not currently delegated to the verified Coinbase EIP-7702 proxy. Actual code: " + code + ". No transaction was sent.");
+    }
+    return p;
   }
-  async function inspectOwners(p) {
-    const chain = String(await p.request({method:"eth_chainId"})).toLowerCase();
-    const code = await p.request({method:"eth_getCode",params:[WALLET,"latest"]});
-    if (typeof code !== "string" || !/^0x[0-9a-fA-F]*$/.test(code)) throw new Error("Base returned an invalid eth_getCode response for F5.");
-    const codeHex = code.toLowerCase();
-    const isEmpty = codeHex === "0x" || codeHex === "0x0";
-    const is7702Delegation = /^0xef0100[0-9a-f]{40}$/.test(codeHex);
-    const delegationTarget = is7702Delegation ? "0x" + codeHex.slice(8) : null;
-    let targetCode = null;
-    if (delegationTarget) targetCode = await p.request({method:"eth_getCode",params:[delegationTarget,"latest"]});
-    const targetLength = typeof targetCode === "string" ? (targetCode === "0x" ? 0 : (targetCode.length - 2) / 2) + " bytes" : "not checked";
-    return "F5 account: " + WALLET + "\\n" +
-      "Chain ID: " + chain + (chain === BASE ? " (Base Mainnet)" : " (NOT Base Mainnet)") + "\\n" +
-      "Raw runtime code: " + code + "\\n" +
-      "Runtime code length: " + (isEmpty ? 0 : (code.length - 2) / 2) + " bytes\\n" +
-      "Account classification: " + (isEmpty ? "Ordinary EOA / no deployed code" : is7702Delegation ? "EIP-7702 delegated account" : "Contract account or unrecognized runtime code") + "\\n" +
-      "EIP-7702 delegation detected: " + is7702Delegation + "\\n" +
-      "Delegate target: " + (delegationTarget || "None") + "\\n" +
-      "Delegate target runtime code length: " + targetLength + "\\n" +
-      "Turnkey signer: " + TURNKEY_OWNER + "\\n" +
-      "Owner registry queried: NO (no verified Smart Wallet ABI/account type established).\\n" +
-      "No transaction, signature, owner change, or key import was requested.";
+  async function readOwners(p) {
+    const nextRaw = await p.request({
+      method: "eth_call",
+      params: [{ to: WALLET, data: NEXT_OWNER_INDEX_SELECTOR }, "latest"]
+    });
+    const next = decodeUint(nextRaw);
+    if (next > 256n) throw new Error("Unexpected owner index count (" + next.toString() + "); refusing to continue.");
+    const owners = [];
+    for (let i = 0n; i < next; i++) {
+      const indexWord = i.toString(16).padStart(64, "0");
+      const raw = await p.request({
+        method: "eth_call",
+        params: [{ to: WALLET, data: OWNER_AT_INDEX_SELECTOR + indexWord }, "latest"]
+      });
+      const bytes = decodeDynamicBytes(raw);
+      owners.push({ index: Number(i), bytes, display: formatOwner(bytes, Number(i)) });
+    }
+    return owners;
   }
-  async function checkOwner(connectedProvider = null) {
-    const p = connectedProvider || await getConnectedWallet();
-    const diagnostic = await inspectOwners(p);
-    ownerPresent = null;
-    f5OwnerPresent = false;
+  async function inspect() {
     addButton.disabled = true;
-    setStatus(diagnostic, "warn");
-    return false;
-  }
-  inspectOwnersButton.addEventListener("click", async () => {
-    inspectOwnersButton.disabled = true;
-    ownersList.textContent = "Reading F5 code and EIP-7702 delegation with read-only RPC calls…";
-    try {
-      const p = await getConnectedWallet();
-      ownersList.textContent = await inspectOwners(p);
-      ownersList.className = "value good";
-    } catch (e) {
-      ownersList.textContent = "F5 account inspection failed: " + (e?.message || String(e));
-      ownersList.className = "value warn";
-    } finally {
-      inspectOwnersButton.disabled = false;
-    }
-  });
-  capabilityButton.addEventListener("click", async () => {
-    capabilityButton.disabled = true;
-    capabilityStatus.textContent = "Opening Coinbase Wallet SDK connection for F5. Connection only; no signature or transaction is requested…";
-    try {
-      const sdkProvider = await getConnectedWallet();
-      const sdkAddress = String(connectedOwnerAddress || "").trim();
-      const normalizedAddress = sdkAddress.toLowerCase();
-      const expectedAddress = EXPECTED_ADDRESS.trim().toLowerCase();
-      const chainId = String(await sdkProvider.request({ method: "eth_chainId" })).toLowerCase();
-      const matches = normalizedAddress === expectedAddress;
-      const onBase = chainId === BASE;
-      const diagnostic = await inspectOwners(sdkProvider);
-      let walletCapabilities = null;
-      let walletCapabilitiesError = null;
-      try {
-        walletCapabilities = await sdkProvider.request({
-          method: "wallet_getCapabilities",
-          params: [sdkAddress, ["0x2105"]]
-        });
-      } catch (capabilityError) {
-        walletCapabilitiesError = capabilityError?.message || String(capabilityError);
-      }
-      const baseCapabilities = walletCapabilities && (walletCapabilities["0x2105"] || walletCapabilities["8453"] || walletCapabilities);
-      const eip7702AuthAdvertised = !!(baseCapabilities && Object.prototype.hasOwnProperty.call(baseCapabilities, "eip7702Auth"));
-      capabilityVerified = matches && onBase && eip7702AuthAdvertised;
-      addButton.disabled = true; // No authorization or owner change is attempted by this read-only capability probe.
-      capabilityStatus.textContent =
-        "F5 EIP-7702 READ-ONLY CAPABILITY PROBE build: 2026-12-20-R9\\n" +
-        "Connected F5 account: " + sdkAddress + "\\n" +
-        "Expected F5 account: " + expectedAddress + "\\n" +
-        "Address comparison (trimmed, case-insensitive): " + matches + "\\n" +
-        "Network: " + (onBase ? "Base Mainnet (8453)" : "Chain ID " + chainId) + "\\n" +
-        "wallet_getCapabilities: " + (walletCapabilitiesError ? "NOT SUPPORTED / ERROR: " + walletCapabilitiesError : "returned successfully") + "\\n" +
-        "EIP-7702 eip7702Auth advertised: " + eip7702AuthAdvertised + "\\n" +
-        "Capabilities response: " + (walletCapabilities ? JSON.stringify(walletCapabilities, null, 2) : "unavailable") + "\\n\\n" +
-        (matches && onBase ? diagnostic : "STOP: SDK account or network does not match the configured F5/Base target.") +
-        "\\n\\nNo EIP-7702 authorization was requested. No signature or transaction was submitted.";
-      ownersList.textContent = diagnostic;
-      capabilityStatus.className = "value " + (matches && onBase && eip7702AuthAdvertised ? "good" : "warn");
-    } catch (e) {
-      capabilityVerified = false;
+    inspectionPassed = false;
+    inspectedOwners = [];
+    ownersOutput.textContent = "Verifying the connected F5 account and reading its owner registry on Base…";
+    ownersOutput.className = "value";
+    const p = await getProviderAndVerify();
+    const owners = await readOwners(p);
+    const turnkeyPresent = owners.some(o => o.bytes.length === 64 && o.bytes.slice(24) === TURNKEY_OWNER.slice(2).toLowerCase());
+    const lines = [
+      "Connected account: " + WALLET,
+      "Network: Base Mainnet (8453)",
+      "Coinbase EIP-7702 delegation: verified",
+      "Current owner entries (" + owners.length + "):",
+      ...(owners.length ? owners.map(o => o.display) : ["No owners returned."]),
+      "Turnkey signer already present: " + turnkeyPresent
+    ];
+    ownersOutput.textContent = lines.join("\n");
+    ownersOutput.className = "value " + (turnkeyPresent ? "good" : "warn");
+    inspectedProvider = p;
+    inspectedOwners = owners;
+    inspectionPassed = true;
+    if (turnkeyPresent) {
       addButton.disabled = true;
-      capabilityStatus.textContent =
-        "Coinbase Wallet SDK connection failed: " + (e?.message || String(e)) +
-        "\\nNo transaction was sent. No owner change was attempted.";
-      capabilityStatus.className = "value warn";
-    } finally {
-      capabilityButton.disabled = false;
+      setStatus("Turnkey signer is already registered as an owner. No transaction is needed.", "good");
+    } else {
+      addButton.disabled = false;
+      setStatus("Preflight passed. The Turnkey signer is not yet an owner. Press Add Turnkey signer as owner to request the Coinbase Wallet transaction.", "good");
     }
-  });
-  checkButton.addEventListener("click", async () => {
-    checkButton.disabled = true;
-    addButton.disabled = true;
-    setStatus("Inspecting F5 account type and EIP-7702 delegation…");
-    try { await checkOwner(); }
-    catch(e) { setStatus("Owner check failed: "+(e?.message||String(e)),"bad"); }
-    finally { checkButton.disabled = false; }
+  }
+  inspectButton.addEventListener("click", async () => {
+    inspectButton.disabled = true;
+    try {
+      await inspect();
+    } catch (error) {
+      inspectionPassed = false;
+      addButton.disabled = true;
+      ownersOutput.textContent = "Owner inspection failed: " + (error?.message || String(error));
+      ownersOutput.className = "value warn";
+      setStatus("No transaction was sent.", "warn");
+    } finally {
+      inspectButton.disabled = false;
+    }
   });
   addButton.addEventListener("click", async () => {
     addButton.disabled = true;
     try {
-      const p = await getConnectedWallet();
-      const already = await checkOwner(p);
-      if (!f5OwnerPresent) throw new Error("The connected F5 account is not an existing owner of this Smart Wallet. No transaction was sent.");
-      if (already) { setStatus("The Turnkey signer is already an owner. No transaction is needed.", "good"); return; }
-      const confirmed = window.confirm(
-        "Add the existing Turnkey signer address\n"+TURNKEY_OWNER+
-        "\nas an additional owner of Coinbase Smart Wallet\n"+WALLET+
-        "\non Base Mainnet? This is an owner-management transaction. It does not transfer funds or grant token allowances. Continue only if the Coinbase Wallet confirmation shows this wallet-owner update."
+      if (!inspectionPassed || !inspectedProvider) {
+        throw new Error("Run the owner inspection successfully before submitting the owner update.");
+      }
+      const p = await getProviderAndVerify();
+      const latestOwners = await readOwners(p);
+      const alreadyPresent = latestOwners.some(o =>
+        o.bytes.length === 64 && o.bytes.slice(24) === TURNKEY_OWNER.slice(2).toLowerCase()
       );
-      if (!confirmed) { setStatus("Cancelled. No transaction was sent.","warn"); return; }
-      const calldata = ADD_SELECTOR + arg;
-      setStatus("Waiting for your Coinbase Wallet approval. Review the owner-update transaction in the wallet.");
-      const bundle = await p.request({method:"wallet_sendCalls",params:[{
-        version:"1.0.0",
-        chainId:BASE,
-        from:WALLET,
-        atomicRequired:true,
-        calls:[{to:WALLET,value:"0x0",data:calldata}]
-      }]});
-      if (!bundle || typeof bundle.id !== "string" || !bundle.id) {
-        throw new Error("Coinbase Wallet did not return a call-bundle ID. No completion is assumed.");
-      }
-      const bundleId = bundle.id;
-      setStatus("Coinbase Wallet accepted the owner-update call bundle. Waiting for Base confirmation…","warn");
-      let callStatus = null;
-      for (let i=0;i<90;i++) {
-        callStatus = await p.request({method:"wallet_getCallsStatus",params:[bundleId]});
-        if (callStatus && (callStatus.status === 200 || callStatus.status === "200")) break;
-        if (callStatus && (callStatus.status === 400 || callStatus.status === "400")) {
-          throw new Error("Coinbase Wallet reported that the owner-update call failed. No owner addition is assumed.");
-        }
-        await new Promise(resolve=>setTimeout(resolve,2000));
-      }
-      if (!callStatus || !(callStatus.status === 200 || callStatus.status === "200")) {
-        setStatus("Call bundle submitted but final status is still pending. Bundle ID: "+bundleId,"warn");
+      if (alreadyPresent) {
+        inspectedOwners = latestOwners;
+        ownersOutput.textContent = latestOwners.map(o => o.display).join("\n") + "\nTurnkey signer already present: true";
+        setStatus("Turnkey signer is already an owner. No transaction was sent.", "good");
         return;
       }
-      const verified = await checkOwner();
-      const receipts = Array.isArray(callStatus.receipts) ? callStatus.receipts : [];
-      const txHash = receipts[0]?.transactionHash || receipts[0]?.transaction_hash || "";
-      setStatus((verified ? "SUCCESS: Turnkey signer is now confirmed as a Coinbase Smart Wallet owner.\n" : "Call bundle completed, but the owner registry did not yet return true.\n")+
-        (txHash ? "Transaction: https://basescan.org/tx/"+txHash : "Call bundle: "+bundleId), verified ? "good" : "warn");
-    } catch(e) {
-      setStatus("Integration action did not complete: "+(e?.message||String(e))+"\nNo private key was requested by this page.","bad");
-    } finally { addButton.disabled = true; }
+      const data = ADD_SELECTOR + ownerArg;
+      const approved = window.confirm(
+        "You are about to add this existing Turnkey signer as an owner of F5 on Base Mainnet.\n\n" +
+        "FROM (your Coinbase account): " + WALLET + "\n" +
+        "TO (same F5 smart account): " + WALLET + "\n" +
+        "FUNCTION: addOwnerAddress(address)\n" +
+        "NEW OWNER: " + TURNKEY_OWNER + "\n\n" +
+        "This is an owner-management transaction. It does not transfer tokens or grant token allowances. Continue only if the Coinbase Wallet prompt matches this account and network."
+      );
+      if (!approved) {
+        setStatus("Cancelled. No transaction was sent.", "warn");
+        return;
+      }
+      setStatus("Requesting the Coinbase Wallet approval for addOwnerAddress(address)…");
+      const txHash = await p.request({
+        method: "eth_sendTransaction",
+        params: [{
+          from: WALLET,
+          to: WALLET,
+          value: "0x0",
+          data
+        }]
+      });
+      if (typeof txHash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
+        throw new Error("Wallet did not return a valid transaction hash. No success is assumed.");
+      }
+      setStatus("Transaction submitted. Waiting for Base confirmation… " + txHash, "warn");
+      let receipt = null;
+      for (let i = 0; i < 90; i++) {
+        receipt = await p.request({ method: "eth_getTransactionReceipt", params: [txHash] });
+        if (receipt) break;
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+      if (!receipt) {
+        setStatus("Transaction submitted but still pending. Check BaseScan before retrying.\nhttps://basescan.org/tx/" + txHash, "warn");
+        return;
+      }
+      if (String(receipt.status).toLowerCase() !== "0x1") {
+        setStatus("Base confirmed the transaction reverted. Turnkey was not added.\nhttps://basescan.org/tx/" + txHash, "bad");
+        return;
+      }
+      const verifiedOwners = await readOwners(p);
+      const verified = verifiedOwners.some(o =>
+        o.bytes.length === 64 && o.bytes.slice(24) === TURNKEY_OWNER.slice(2).toLowerCase()
+      );
+      ownersOutput.textContent = [
+        "Confirmed transaction: " + txHash,
+        "Updated owner entries:",
+        ...verifiedOwners.map(o => o.display),
+        "Turnkey signer confirmed on-chain: " + verified
+      ].join("\n");
+      ownersOutput.className = "value " + (verified ? "good" : "warn");
+      setStatus(
+        (verified ? "SUCCESS: Turnkey signer is now confirmed as an F5 owner.\n" : "Transaction succeeded, but the owner registry did not yet confirm Turnkey.\n") +
+        "BaseScan: https://basescan.org/tx/" + txHash,
+        verified ? "good" : "warn"
+      );
+    } catch (error) {
+      setStatus("Owner addition did not complete: " + (error?.message || String(error)) + "\nNo success is assumed. If a transaction hash was returned, check it on BaseScan before retrying.", "bad");
+    } finally {
+      addButton.disabled = !inspectionPassed;
+    }
   });
 })();
 </script>
