@@ -110,7 +110,9 @@
     <div class="value">Coinbase Smart Wallet: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
     <div class="value">Existing Turnkey signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
     <button id="turnkeyCheckOwner" class="secondary" type="button">Check existing owner status</button>
-    <button id="turnkeyAddOwner" type="button" disabled title="Unavailable until Turnkey signing and wallet authorization are verified">Add Turnkey signer as wallet owner</button>
+    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Check wallet transaction capabilities (read-only)</button>
+    <pre class="value" id="turnkeyCapabilitiesStatus" aria-live="polite">Transaction capabilities have not been checked.</pre>
+    <button id="turnkeyAddOwner" type="button" disabled title="Unavailable until a supported submission method and Turnkey signing are verified">Add Turnkey signer as wallet owner</button>
     <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Not checked yet. Connect the Coinbase Smart Wallet on Base Mainnet first.</pre>
   </section>
 
@@ -514,6 +516,8 @@ auditButton.addEventListener("click", async () => {
   const ADD_SELECTOR = "0x0f0f3f24";
   const status = document.getElementById("turnkeyOwnerStatus");
   const checkButton = document.getElementById("turnkeyCheckOwner");
+  const capabilityButton = document.getElementById("turnkeyCheckCapabilities");
+  const capabilityStatus = document.getElementById("turnkeyCapabilitiesStatus");
   const addButton = document.getElementById("turnkeyAddOwner");
   let walletProvider = null;
   let ownerPresent = null;
@@ -550,6 +554,38 @@ auditButton.addEventListener("click", async () => {
       ownerPresent ? "good" : "warn");
     return ownerPresent;
   }
+  capabilityButton.addEventListener("click", async () => {
+    capabilityButton.disabled = true;
+    capabilityStatus.textContent = "Querying wallet_getCapabilities for the existing Coinbase Smart Wallet on Base Mainnet…";
+    try {
+      const p = await getConnectedWallet();
+      // EIP-5792 read-only capability discovery. This does not submit a call.
+      const caps = await p.request({
+        method: "wallet_getCapabilities",
+        params: [WALLET, [BASE]]
+      });
+      const chainCaps = caps && (caps[BASE] || caps["0x0"]);
+      if (!caps || typeof caps !== "object") {
+        capabilityStatus.textContent = "The provider returned an unexpected capabilities response: " + JSON.stringify(caps);
+      } else if (!chainCaps) {
+        capabilityStatus.textContent = "The connected provider did not advertise capabilities for Base (0x2105). No transaction was sent. Raw response: " + JSON.stringify(caps);
+      } else {
+        const atomic = chainCaps.atomic && chainCaps.atomic.status ? chainCaps.atomic.status : "not advertised";
+        capabilityStatus.textContent =
+          "wallet_getCapabilities succeeded for " + WALLET + " on Base (0x2105).\n" +
+          "atomic batch status: " + atomic + "\n" +
+          "Advertised Base capabilities: " + JSON.stringify(chainCaps, null, 2) +
+          "\nRead-only check only. This does not prove wallet_sendCalls will be accepted and does not authorize or submit an owner update.";
+      }
+    } catch (e) {
+      const msg = e?.message || String(e);
+      capabilityStatus.textContent =
+        "Capability query failed: " + msg +
+        "\nNo transaction was sent. If the method is unsupported, the next step is to use the Coinbase Wallet SDK's documented provider/connection flow rather than guessing another RPC.";
+    } finally {
+      capabilityButton.disabled = false;
+    }
+  });
   checkButton.addEventListener("click", async () => {
     checkButton.disabled = true;
     addButton.disabled = true;
