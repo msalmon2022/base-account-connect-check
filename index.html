@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101828">
-  <title>Base Wallet Read-only Check</title>
+  <title>Base Wallet — Add Turnkey Owner</title>
   <style>
     :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     * { box-sizing: border-box; }
@@ -28,8 +28,8 @@
 <body>
 <main>
   <div class="mark" aria-hidden="true">B</div>
-  <h1>Base Wallet Read-only Check</h1>
-  <p>Connect your Coinbase Smart Wallet through the Coinbase Wallet SDK, confirm its address and Base Mainnet, then read public USDC and vault balances from Base.</p>
+  <h1>Base Wallet — Add Turnkey Owner</h1>
+  <p>Connect your existing Coinbase F5 smart account on Base Mainnet, then add your existing Turnkey signer as an additional owner.</p>
 
   <section class="panel" id="turnkeyOwnerIntegration">
     <div class="label">Add existing Turnkey signer to F5 Coinbase Smart Wallet</div>
@@ -153,7 +153,7 @@
 
   <div class="notice">
     <p><strong>Safety:</strong> Balance and vault checks only read public blockchain data. The optional app-subaccount creation asks Coinbase Wallet to create an empty app-specific account. It does not fund that account, request spend permissions, approve tokens, or transfer funds. Do not approve any prompt that requests token spending or a transfer.</p>
-    <p>Never share your recovery phrase or private keys. If a wallet prompt asks you to sign, approve, or send anything, cancel it.</p>
+    <p>Never share your recovery phrase or private keys. Approve only the clearly identified addOwnerAddress owner-update transaction to F5 that adds the displayed Turnkey signer. Cancel any token approval, asset transfer, unrelated contract call, or mismatched transaction.</p>
   </div>
 </main>
 <script type="module">
