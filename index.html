@@ -122,12 +122,15 @@
 
 
   <section class="panel" id="turnkeyPasskeySession">
-    <div class="label">Existing Turnkey passkey — domain compatibility check</div>
-    <p class="warn">The exact WebAuthn relying-party ID (RP ID) for the existing Primary passkey has not yet been verified. Turnkey's allowed-origin setting and the browser's RP ID restriction are separate checks, so we should not assume this GitHub Pages origin is blocked until we inspect the actual configuration.</p>
-    <p>The previous server-side message-signing test is being retired: it used parent-organization API credentials, which are read-only inside this sub-organization. The next valid test must authenticate as the existing sub-organization user with the existing passkey or an authorized session. No new passkey or wallet is needed.</p>
-    <div class="value">Existing sub-organization: 56ee14bc-1fe8-4548-99a5-519e56230a02</div>
+    <div class="label">Retry existing Turnkey passkey login — no new passkey</div>
+    <p>This test uses Turnkey's current Core SDK and attempts passkey authentication for your existing sub-organization. It uses this page's actual hostname as the WebAuthn RP ID; it does not guess another domain.</p>
+    <div class="value">Target sub-organization: 56ee14bc-1fe8-4548-99a5-519e56230a02</div>
+    <div class="value">Existing user: 2b3429b0-38bf-42c5-9856-0d88a0b78d9a</div>
     <div class="value">Existing signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
-    <div class="value warn">Next technical requirement: authenticate through a Turnkey-supported flow on the passkey's registered domain, then establish narrowly scoped authorization for this existing sub-organization. The parent organization's API credentials alone are not authorized to sign in the sub-organization.</div>
+    <div class="value" id="turnkeyPasskeyRpId">RP ID used by this test: checking page hostname…</div>
+    <button id="runExistingTurnkeyPasskey" type="button">Try Existing Turnkey Passkey Login</button>
+    <pre class="value" id="existingTurnkeyPasskeyStatus" aria-live="polite">Not attempted. This will open the browser's passkey prompt only when you press the button.</pre>
+    <p class="warn">This is an authentication test only. It does not create or register a passkey, create a wallet, sign a blockchain transaction, change wallet owners, or move funds. Never approve a prompt to create a new passkey.</p>
   </section>
 
   <section class="panel" id="supabaseRecovery" hidden>
@@ -966,6 +969,72 @@ form.addEventListener("submit", async (event) => {
 });
 </script>
 
+
+
+<script type="module">
+const SUB_ORG_ID = "56ee14bc-1fe8-4548-99a5-519e56230a02";
+const PASSKEY_USER_ID = "2b3429b0-38bf-42c5-9856-0d88a0b78d9a";
+const rpIdOutput = document.getElementById("turnkeyPasskeyRpId");
+const button = document.getElementById("runExistingTurnkeyPasskey");
+const output = document.getElementById("existingTurnkeyPasskeyStatus");
+
+rpIdOutput.textContent =
+  "RP ID this test will use: " + location.hostname +
+  "\\nPage origin: " + location.origin;
+
+button.addEventListener("click", async () => {
+  button.disabled = true;
+  output.textContent = "Loading Turnkey Core SDK…";
+  output.className = "value";
+  try {
+    if (!window.isSecureContext || !navigator.credentials) {
+      throw new Error("WebAuthn is unavailable because this page is not in a secure browser context.");
+    }
+    const { TurnkeyClient } = await import("https://esm.sh/@turnkey/core@2.13.2");
+    const client = new TurnkeyClient({
+      apiBaseUrl: "https://api.turnkey.com",
+      organizationId: SUB_ORG_ID,
+      passkeyConfig: {
+        rpId: location.hostname,
+        timeout: 60000,
+        userVerification: "preferred"
+      }
+    });
+    await client.init();
+    output.textContent =
+      "Turnkey SDK initialized. Requesting passkey authentication for the EXISTING sub-organization…\\n" +
+      "If the browser offers a passkey, select the existing Turnkey Primary passkey. Do not create a new passkey.";
+    const result = await client.loginWithPasskey({
+      organizationId: SUB_ORG_ID,
+      expirationSeconds: "3600"
+    });
+    if (!result || typeof result.sessionToken !== "string" || !result.sessionToken) {
+      throw new Error("Turnkey returned without a session token. Authentication is not confirmed.");
+    }
+    output.textContent =
+      "SUCCESS: Turnkey authenticated the existing sub-organization user and established a session.\\n" +
+      "Target sub-organization: " + SUB_ORG_ID + "\\n" +
+      "User ID: " + PASSKEY_USER_ID + "\\n" +
+      "RP ID used: " + location.hostname + "\\n" +
+      "Session token: received (hidden; not displayed or copied).\\n" +
+      "No wallet, owner, key, or blockchain transaction was changed.";
+    output.className = "value good";
+  } catch (error) {
+    const message = error?.message || String(error);
+    const code = error?.code || error?.name || "unknown";
+    output.textContent =
+      "PASSKEY LOGIN DID NOT COMPLETE.\\n" +
+      "RP ID attempted: " + location.hostname + "\\n" +
+      "Page origin: " + location.origin + "\\n" +
+      "Error type: " + code + "\\n" +
+      "Error: " + message + "\\n\\n" +
+      "No new passkey was registered. No wallet or owner changes and no blockchain transactions were made.";
+    output.className = "value warn";
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
 
 </body>
 </html>
