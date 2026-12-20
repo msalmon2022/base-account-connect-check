@@ -120,12 +120,12 @@
 
 
   <section class="panel" id="turnkeyPasskeySession">
-    <div class="label">Authenticate existing Turnkey passkey — existing sub-organization</div>
-    <p>Authenticate directly to the existing Turnkey sub-organization with its existing passkey, then request one fixed-purpose message signature from the existing Turnkey signer. This does not create a wallet, add an owner, submit a blockchain transaction, or move assets. The passkey must be registered for this website's domain.</p>
-    <div class="value">Sub-organization: 56ee14bc-1fe8-4548-99a5-519e56230a02</div>
-    <div class="value">Expected signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
-    <button id="turnkeyPasskeySignIn" type="button">Authenticate Existing Turnkey Passkey &amp; Test Signer</button>
-    <pre class="value" id="turnkeyPasskeySignInStatus" aria-live="polite">Not run. This is a passkey-authenticated message-only test.</pre>
+    <div class="label">Existing Turnkey passkey — domain compatibility check</div>
+    <p class="warn">The existing Primary passkey was registered in Turnkey's own domain. This page runs on msalmon2022.github.io, a different WebAuthn relying-party domain. Browser security does not allow a passkey registered for one domain to authenticate another domain.</p>
+    <p>This means the previous “Authenticate Existing Turnkey Passkey &amp; Test Signer” button could not reliably use your existing Primary passkey here. I have removed that misleading test rather than ask you to create another passkey or wallet.</p>
+    <div class="value">Existing sub-organization: 56ee14bc-1fe8-4548-99a5-519e56230a02</div>
+    <div class="value">Existing signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
+    <div class="value warn">Next technical requirement: authenticate through a Turnkey-supported flow on the passkey's registered domain, then establish narrowly scoped authorization for this existing sub-organization. The parent organization's API credentials alone are not authorized to sign in the sub-organization.</div>
   </section>
 
   <section class="panel" id="supabaseRecovery" hidden>
@@ -933,89 +933,6 @@ form.addEventListener("submit", async (event) => {
 });
 </script>
 
-
-<script type="module">
-const TURNKEY_PARENT_ORG = "efca9736-cee8-46d6-a90d-a8e7c8338c9f";
-const TURNKEY_SUB_ORG = "56ee14bc-1fe8-4548-99a5-519e56230a02";
-const TURNKEY_SIGNER = "0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA";
-const passkeyButton = document.getElementById("turnkeyPasskeySignIn");
-const passkeyStatus = document.getElementById("turnkeyPasskeySignInStatus");
-
-passkeyButton.addEventListener("click", async () => {
-  passkeyButton.disabled = true;
-  passkeyStatus.className = "value";
-  passkeyStatus.textContent = "Loading Turnkey's browser SDK…";
-  let client;
-  try {
-    const [{ TurnkeyClient }, ethers] = await Promise.all([
-      import("https://esm.sh/@turnkey/core@1.13.0?bundle"),
-      import("https://esm.sh/ethers@6.13.4?bundle")
-    ]);
-    client = new TurnkeyClient({
-      organizationId: TURNKEY_PARENT_ORG,
-      apiBaseUrl: "https://api.turnkey.com",
-      passkeyConfig: { rpId: location.hostname, userVerification: "preferred" }
-    });
-    await client.init();
-
-    passkeyStatus.textContent = "Requesting passkey authentication for the existing sub-organization. Approve only the passkey prompt…";
-    await client.loginWithPasskey({ organizationId: TURNKEY_SUB_ORG });
-
-    const session = await client.getSession();
-    if (!session || session.organizationId !== TURNKEY_SUB_ORG) {
-      throw new Error("Turnkey did not establish a session for the expected existing sub-organization.");
-    }
-
-    const message = "First Dominion existing Turnkey signer verification only. No transaction, owner change, or asset transfer. " + crypto.randomUUID();
-    passkeyStatus.textContent = "Passkey session established. Requesting the fixed-message signature…";
-    const response = await client.httpClient.signRawPayload({
-      organizationId: TURNKEY_SUB_ORG,
-      signWith: TURNKEY_SIGNER,
-      payload: message,
-      encoding: "PAYLOAD_ENCODING_TEXT_UTF8",
-      hashFunction: "HASH_FUNCTION_KECCAK256"
-    });
-
-    const signed = response?.activity?.result?.signRawPayloadResult;
-    if (response?.activity?.failure || !signed || typeof signed.r !== "string" || typeof signed.s !== "string") {
-      throw new Error(response?.activity?.failure?.message || "Turnkey did not return a complete signature.");
-    }
-    const rawV = signed.v;
-    if (typeof rawV !== "string" && typeof rawV !== "number") {
-      throw new Error("Turnkey returned an unexpected signature recovery value.");
-    }
-    const v = typeof rawV === "number" ? rawV : (rawV.startsWith("0x") ? Number.parseInt(rawV, 16) : Number(rawV));
-    const digest = ethers.keccak256(ethers.toUtf8Bytes(message));
-    const signature = ethers.Signature.from({ r: signed.r, s: signed.s, v }).serialized;
-    const recovered = ethers.recoverAddress(digest, signature);
-    const matches = recovered.toLowerCase() === TURNKEY_SIGNER.toLowerCase();
-
-    passkeyStatus.textContent = JSON.stringify({
-      ok: matches,
-      passkeySessionAuthenticated: true,
-      sessionOrganizationId: session.organizationId,
-      signatureVerified: matches,
-      expectedSigner: TURNKEY_SIGNER,
-      recoveredSigner: recovered,
-      transactionCreated: false,
-      ownerChanged: false,
-      assetsMoved: false,
-      diagnostic: matches
-        ? "PASS: existing sub-organization passkey authenticated and the existing Turnkey signer produced a verified fixed-message signature."
-        : "A signature was returned, but its recovered address did not match the configured Turnkey signer."
-    }, null, 2);
-    passkeyStatus.className = "value " + (matches ? "good" : "bad");
-  } catch (error) {
-    passkeyStatus.textContent =
-      "Passkey-authenticated signing test did not complete: " + (error?.message || String(error)) +
-      "\nNo blockchain transaction was created. No wallet, owner, or asset was changed. " +
-      "If the browser reports that no credential is available or the RP ID is invalid, this passkey is not registered for " + location.hostname + ".";
-    passkeyStatus.className = "value warn";
-  } finally {
-    passkeyButton.disabled = false;
-  }
-});
-</script>
 
 </body>
 </html>
