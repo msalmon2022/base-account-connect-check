@@ -37,6 +37,8 @@
     <div class="value">Coinbase Smart Wallet: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
     <div class="value">Existing Turnkey signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
     <button id="turnkeyCheckOwner" class="secondary" type="button">Check existing owner status</button>
+    <button id="turnkeyInspectOwners" class="secondary" type="button">Inspect current Smart Wallet owners (read-only)</button>
+    <pre class="value" id="turnkeyOwnersList" aria-live="polite">Current owner list has not been inspected.</pre>
     <button id="turnkeyCheckCapabilities" class="secondary" type="button">Connect F5 Coinbase Wallet account (read-only)</button>
     <pre class="value" id="turnkeyCapabilitiesStatus" aria-live="polite">Transaction capabilities have not been checked.</pre>
     <button id="turnkeyAddOwner" type="button" disabled title="Unavailable until a supported submission method and Turnkey signing are verified">Add Turnkey signer as wallet owner</button>
@@ -528,8 +530,12 @@ auditButton.addEventListener("click", async () => {
   const EXPECTED_ADDRESS = "0x177D739935664B6eE0B368e8add1E17cD75336F5".toLowerCase();
   const READ_SELECTOR = "0xa2e1a8d8";
   const ADD_SELECTOR = "0x0f0f3f24";
+  const NEXT_OWNER_INDEX_SELECTOR = "0xd948fd2e";
+  const OWNER_AT_INDEX_SELECTOR = "0x8ea69029";
   const status = document.getElementById("turnkeyOwnerStatus");
   const checkButton = document.getElementById("turnkeyCheckOwner");
+  const inspectOwnersButton = document.getElementById("turnkeyInspectOwners");
+  const ownersList = document.getElementById("turnkeyOwnersList");
   const capabilityButton = document.getElementById("turnkeyCheckCapabilities");
   const capabilityStatus = document.getElementById("turnkeyCapabilitiesStatus");
   const addButton = document.getElementById("turnkeyAddOwner");
@@ -561,6 +567,53 @@ auditButton.addEventListener("click", async () => {
     walletProvider = p;
     return p;
   }
+  function decodeDynamicBytes(raw) {
+    if (typeof raw !== "string" || !/^0x[0-9a-fA-F]+$/.test(raw)) throw new Error("Invalid ownerAtIndex response.");
+    const hex = raw.slice(2);
+    if (hex.length < 128) throw new Error("Owner registry returned truncated bytes.");
+    const offset = Number(BigInt("0x" + hex.slice(0, 64)));
+    if (!Number.isSafeInteger(offset) || offset < 32) throw new Error("Invalid ABI offset in ownerAtIndex response.");
+    const lengthStart = offset * 2;
+    const length = Number(BigInt("0x" + hex.slice(lengthStart, lengthStart + 64)));
+    if (!Number.isSafeInteger(length) || length < 0 || length > 4096) throw new Error("Invalid owner byte length.");
+    const dataStart = lengthStart + 64;
+    const ownerHex = hex.slice(dataStart, dataStart + length * 2);
+    if (ownerHex.length !== length * 2) throw new Error("Truncated owner bytes.");
+    return ownerHex;
+  }
+  function describeOwner(ownerHex, index) {
+    if (!ownerHex) return "Index " + index + ": empty (removed or unused)";
+    if (ownerHex.length === 64 && /^0{24}[0-9a-fA-F]{40}$/.test(ownerHex)) {
+      return "Index " + index + ": Ethereum address 0x" + ownerHex.slice(24);
+    }
+    if (ownerHex.length === 128) {
+      return "Index " + index + ": passkey public key (64 bytes; x=0x" + ownerHex.slice(0,64) + ", y=0x" + ownerHex.slice(64) + ")";
+    }
+    return "Index " + index + ": unrecognized owner data (" + ownerHex.length / 2 + " bytes): 0x" + ownerHex;
+  }
+  async function inspectOwners(p) {
+    const code = await p.request({method:"eth_getCode",params:[WALLET,"latest"]});
+    if (typeof code !== "string" || code === "0x" || code === "0x0") {
+      throw new Error("The configured Smart Wallet address has no deployed contract code on Base.");
+    }
+    const countRaw = await p.request({method:"eth_call",params:[{to:WALLET,data:NEXT_OWNER_INDEX_SELECTOR},"latest"]});
+    if (typeof countRaw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(countRaw)) {
+      throw new Error("The wallet returned an invalid nextOwnerIndex response.");
+    }
+    const nextIndex = Number(BigInt(countRaw));
+    if (!Number.isSafeInteger(nextIndex) || nextIndex > 100) {
+      throw new Error("Owner index count is outside the safe inspection limit (100).");
+    }
+    const owners = [];
+    for (let i = 0; i < nextIndex; i++) {
+      const indexArg = BigInt(i).toString(16).padStart(64,"0");
+      const raw = await p.request({method:"eth_call",params:[{to:WALLET,data:OWNER_AT_INDEX_SELECTOR+indexArg},"latest"]});
+      owners.push(describeOwner(decodeDynamicBytes(raw), i));
+    }
+    return "Wallet contract code: present (" + (code.length - 2) / 2 + " bytes)\\n" +
+      "Next owner index: " + nextIndex + "\\n" +
+      (owners.length ? owners.join("\\n") : "No owner indexes returned.");
+  }
   async function checkOwner(connectedProvider = null) {
     const p = connectedProvider || await getConnectedWallet();
     const f5Arg = connectedOwnerAddress.slice(2).toLowerCase().padStart(64,"0");
@@ -583,6 +636,20 @@ auditButton.addEventListener("click", async () => {
     );
     return ownerPresent;
   }
+  inspectOwnersButton.addEventListener("click", async () => {
+    inspectOwnersButton.disabled = true;
+    ownersList.textContent = "Reading the Smart Wallet's current owner registry with eth_call only…";
+    try {
+      const p = await getConnectedWallet();
+      ownersList.textContent = await inspectOwners(p);
+      ownersList.className = "value good";
+    } catch (e) {
+      ownersList.textContent = "Owner registry inspection failed: " + (e?.message || String(e));
+      ownersList.className = "value warn";
+    } finally {
+      inspectOwnersButton.disabled = false;
+    }
+  });
   capabilityButton.addEventListener("click", async () => {
     capabilityButton.disabled = true;
     capabilityStatus.textContent = "Opening Coinbase Wallet connection for the F5 account. Approve connection only; no signature or transaction is requested…";
