@@ -567,25 +567,36 @@ auditButton.addEventListener("click", async () => {
       if (!confirmed) { setStatus("Cancelled. No transaction was sent.","warn"); return; }
       const calldata = ADD_SELECTOR + arg;
       setStatus("Waiting for your Coinbase Wallet approval. Review the owner-update transaction in the wallet.");
-      const txHash = await p.request({method:"eth_sendTransaction",params:[{from:WALLET,to:WALLET,value:"0x0",data:calldata,chainId:BASE}]});
-      setStatus("Transaction submitted: "+txHash+"\nWaiting for Base confirmation…","warn");
-      let receipt = null;
+      const bundle = await p.request({method:"wallet_sendCalls",params:[{
+        version:"1.0.0",
+        chainId:BASE,
+        from:WALLET,
+        atomicRequired:true,
+        calls:[{to:WALLET,value:"0x0",data:calldata}]
+      }]});
+      if (!bundle || typeof bundle.id !== "string" || !bundle.id) {
+        throw new Error("Coinbase Wallet did not return a call-bundle ID. No completion is assumed.");
+      }
+      const bundleId = bundle.id;
+      setStatus("Coinbase Wallet accepted the owner-update call bundle. Waiting for Base confirmation…","warn");
+      let callStatus = null;
       for (let i=0;i<90;i++) {
-        receipt = await p.request({method:"eth_getTransactionReceipt",params:[txHash]});
-        if (receipt) break;
+        callStatus = await p.request({method:"wallet_getCallsStatus",params:[bundleId]});
+        if (callStatus && (callStatus.status === 200 || callStatus.status === "200")) break;
+        if (callStatus && (callStatus.status === 400 || callStatus.status === "400")) {
+          throw new Error("Coinbase Wallet reported that the owner-update call failed. No owner addition is assumed.");
+        }
         await new Promise(resolve=>setTimeout(resolve,2000));
       }
-      if (!receipt) {
-        setStatus("Transaction submitted but confirmation is still pending. Check it on BaseScan: https://basescan.org/tx/"+txHash,"warn");
-        return;
-      }
-      if (receipt.status !== "0x1") {
-        setStatus("The owner-update transaction reverted. No owner was added. BaseScan: https://basescan.org/tx/"+txHash,"bad");
+      if (!callStatus || !(callStatus.status === 200 || callStatus.status === "200")) {
+        setStatus("Call bundle submitted but final status is still pending. Bundle ID: "+bundleId,"warn");
         return;
       }
       const verified = await checkOwner();
-      setStatus((verified ? "SUCCESS: Turnkey signer is now confirmed as a Coinbase Smart Wallet owner.\n" : "Transaction confirmed, but the owner registry did not yet return true.\n")+
-        "Transaction: https://basescan.org/tx/"+txHash, verified ? "good" : "warn");
+      const receipts = Array.isArray(callStatus.receipts) ? callStatus.receipts : [];
+      const txHash = receipts[0]?.transactionHash || receipts[0]?.transaction_hash || "";
+      setStatus((verified ? "SUCCESS: Turnkey signer is now confirmed as a Coinbase Smart Wallet owner.\n" : "Call bundle completed, but the owner registry did not yet return true.\n")+
+        (txHash ? "Transaction: https://basescan.org/tx/"+txHash : "Call bundle: "+bundleId), verified ? "good" : "warn");
     } catch(e) {
       setStatus("Integration action did not complete: "+(e?.message||String(e))+"\nNo private key was requested by this page.","bad");
     } finally { addButton.disabled = ownerPresent === true; }
