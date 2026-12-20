@@ -772,9 +772,9 @@ auditButton.addEventListener("click", async () => {
       }
       const data = ADD_SELECTOR + ownerArg;
       const approved = window.confirm(
-        "You are about to add this existing Turnkey signer as an owner of F5 on Base Mainnet.\n\n" +
+        "You are about to add this existing Turnkey signer as an owner of the connected delegated account on Base Mainnet.\n\n" +
         "FROM (your Coinbase account): " + activeWallet + "\n" +
-        "TO (same F5 smart account): " + activeWallet + "\n" +
+        "TO (same delegated account): " + activeWallet + "\n" +
         "FUNCTION: addOwnerAddress(address)\n" +
         "NEW OWNER: " + TURNKEY_OWNER + "\n\n" +
         "This is an owner-management transaction. It does not transfer tokens or grant token allowances. Continue only if the Coinbase Wallet prompt matches this account and network."
