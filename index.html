@@ -157,7 +157,7 @@
   </div>
 </main>
 <script type="module">
-const EXPECTED_ADDRESS = "0x177D739935664B6eE0B368e8add1E17cD75336F5".toLowerCase();
+const EXPECTED_ADDRESS = "0x49730Bde4D92d24C7b25Fb03bcB47c6593605789".toLowerCase();
 const BASE_CHAIN_ID = "0x2105";
 const TOKENS = {
   USDC: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", label: "Base USDC", decimalsFallback: 6 },
@@ -292,10 +292,10 @@ async function refreshConnection() {
   vaultStateButton.hidden = !onBase;
   listSubAccountsButton.hidden = !onBase || !matches;
   createSubAccountButton.hidden = !onBase || !matches;
-  if (onBase && matches) setStatus("Connected. Wallet address and Base Mainnet match the configured setup.", "good");
+  if (onBase && matches) setStatus("Connected. Delegated Smart Wallet address and Base Mainnet match the configured setup.", "good");
   else if (!onBase && !matches) setStatus("Connected, but both the network and wallet address differ from the configured values.", "warn");
-  else if (!onBase) setStatus("Wallet address matches, but the wallet is not on Base Mainnet.", "warn");
-  else setStatus("On Base Mainnet, but the connected address differs from the configured wallet.", "warn");
+  else if (!onBase) setStatus("Delegated Smart Wallet address matches, but the wallet is not on Base Mainnet.", "warn");
+  else setStatus("On Base Mainnet, but the connected address differs from the configured delegated Smart Wallet.", "warn");
 }
 
 try {
@@ -549,7 +549,7 @@ auditButton.addEventListener("click", async () => {
       out.textContent =
         "Official SDK: @base-org/account\n" +
         "Connected account: " + address + "\n" +
-        "Expected F5 match: " + matches + "\n" +
+        "Expected delegated Smart Wallet match: " + matches + "\n" +
         "Chain: " + (onBase ? "Base Mainnet (8453)" : chainId) + "\n" +
         "wallet_getCapabilities: " + (capError ? "ERROR: " + capError : "returned") + "\n" +
         "eip7702Auth advertised: " + advertises + "\n" +
@@ -605,7 +605,7 @@ auditButton.addEventListener("click", async () => {
   let activeWallet = null;
   let activeWalletLabel = null;
   let connectedSigner = null;
-  let connectedIsOwner = false;
+  
   const ADD_SELECTOR = "0x0f0f3f24"; // addOwnerAddress(address)
   const NEXT_OWNER_INDEX_SELECTOR = "0xd948fd2e";
   const OWNER_AT_INDEX_SELECTOR = "0x8ea69029";
@@ -850,7 +850,7 @@ auditButton.addEventListener("click", async () => {
     } catch (error) {
       setStatus("Owner addition did not complete: " + (error?.message || String(error)) + "\nNo success is assumed. If a transaction hash was returned, check it on BaseScan before retrying.", "bad");
     } finally {
-      addButton.disabled = !inspectionPassed || !connectedIsOwner;
+      addButton.disabled = !inspectionPassed || !connectedSigner || connectedSigner.toLowerCase() !== activeWallet.toLowerCase();
     }
   });
 })();
