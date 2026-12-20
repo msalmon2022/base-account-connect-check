@@ -88,6 +88,14 @@
   </section>
 
 
+  <section class="panel" id="turnkeyInspection">
+    <div class="label">Read-only Turnkey sub-organization inspection</div>
+    <p>Uses your active Supabase session to inspect the existing Turnkey sub-organization. This request only reads user and public key metadata; it does not create wallets, import keys, change owners, or move funds.</p>
+    <button id="runTurnkeyInspection" class="secondary" type="button">Run Read-only Turnkey Inspection</button>
+    <div class="value" id="turnkeyInspectionStatus" aria-live="polite">Ready. Sign in through the Supabase recovery flow if no active session is found.</div>
+    <pre class="value" id="turnkeyInspectionResult" style="white-space:pre-wrap;overflow-wrap:anywhere">Not run yet.</pre>
+  </section>
+
   <section class="panel" id="turnkeyOwnerIntegration">
     <div class="label">Turnkey signer integration</div>
     <p>Add the existing Turnkey signer as an additional owner of the existing Coinbase Smart Wallet. This does not create a wallet, move funds, approve tokens, or grant a spending allowance.</p>
@@ -654,6 +662,52 @@ supabase.auth.onAuthStateChange((event, session) => {
   }
 })();
 
+
+const inspectionButton = document.getElementById("runTurnkeyInspection");
+const inspectionStatus = document.getElementById("turnkeyInspectionStatus");
+const inspectionResult = document.getElementById("turnkeyInspectionResult");
+
+inspectionButton.addEventListener("click", async () => {
+  inspectionButton.disabled = true;
+  inspectionStatus.textContent = "Checking your active Supabase session…";
+  inspectionStatus.className = "value";
+  inspectionResult.textContent = "Inspection has not returned yet.";
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    const accessToken = data.session?.access_token;
+    if (!accessToken) {
+      inspectionStatus.textContent = "No active Supabase session. Use the password recovery/sign-in flow, then try again.";
+      inspectionStatus.className = "value warn";
+      return;
+    }
+
+    inspectionStatus.textContent = "Sending read-only inspection request…";
+    const response = await fetch(SUPABASE_URL + "/functions/v1/turnkey-suborg-inspection", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + accessToken,
+        "apikey": SUPABASE_PUBLISHABLE_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({})
+    });
+    const result = await response.json().catch(() => ({ error: "The function returned a non-JSON response." }));
+    inspectionResult.textContent = JSON.stringify(result, null, 2);
+    if (!response.ok || result.ok === false) {
+      inspectionStatus.textContent = "Inspection request returned HTTP " + response.status + ". Review the response below.";
+      inspectionStatus.className = "value warn";
+    } else {
+      inspectionStatus.textContent = "Read-only inspection completed successfully.";
+      inspectionStatus.className = "value good";
+    }
+  } catch (error) {
+    inspectionStatus.textContent = "Inspection request failed: " + (error?.message || String(error));
+    inspectionStatus.className = "value bad";
+  } finally {
+    inspectionButton.disabled = false;
+  }
+});
 
 document.getElementById("copySupabaseAccessToken").addEventListener("click", async () => {
   const { data, error } = await supabase.auth.getSession();
