@@ -100,6 +100,7 @@
       <button id="saveSupabasePassword" type="submit">Set new password</button>
     </form>
     <div class="value" id="recoveryStatus" aria-live="polite">Waiting for a valid Supabase recovery session.</div>
+    <button id="copySupabaseAccessToken" class="secondary" type="button" hidden>Copy Supabase access token for inspection</button>
   </section>
 
   <div class="notice">
@@ -613,6 +614,24 @@ supabase.auth.onAuthStateChange((event, session) => {
   }
 })();
 
+
+document.getElementById("copySupabaseAccessToken").addEventListener("click", async () => {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session?.access_token) {
+    status.textContent = "No active Supabase access token is available. Sign in again through Supabase Auth.";
+    status.className = "value warn";
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(data.session.access_token);
+    status.textContent = "Supabase access token copied to your clipboard. Keep it private; paste it only into the Authorization header of the Supabase function test.";
+    status.className = "value good";
+  } catch {
+    status.textContent = "Clipboard access was blocked. The session is active, but the token was not copied.";
+    status.className = "value warn";
+  }
+});
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!recoverySessionReady) {
@@ -641,6 +660,7 @@ form.addEventListener("submit", async (event) => {
     status.textContent = "Password updated successfully. Your Supabase Auth session is now active. You can return to the inspection workflow.";
     status.className = "value good";
     form.hidden = true;
+    document.getElementById("copySupabaseAccessToken").hidden = false;
     history.replaceState(null, "", location.pathname + location.search);
   } catch (error) {
     status.textContent = "Password update failed: " + (error?.message || String(error));
