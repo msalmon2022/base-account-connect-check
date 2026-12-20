@@ -95,7 +95,7 @@
     <button id="checkBaseProvider" type="button">Check Coinbase Wallet session SDK</button>
     <button id="checkOfficialBaseSDK" class="secondary" type="button">Check Official Base Account SDK (read-only)</button>
     <button id="checkInjectedProvider" class="secondary" type="button">Check Browser Wallet Provider</button>
-    <div class="value" id="baseProviderResult">Coinbase Wallet SDK: not checked.</div>
+    <div class="value" id="baseProviderResult">Recommended @base-org/account provider: not checked.</div>
     <div class="value" id="officialBaseSDKResult">Official Base Account SDK: not checked.</div>
     <div class="value" id="injectedProviderResult">Browser provider: not checked.</div>
     <div class="value" id="providerComparison">Run provider checks to compare.</div>
@@ -299,18 +299,18 @@ async function refreshConnection() {
 }
 
 try {
-  const sdkModule = await import("https://esm.sh/@coinbase/wallet-sdk@4.4.0");
-  if (typeof sdkModule.createCoinbaseWalletSDK !== "function") {
-    throw new Error("The Coinbase Wallet SDK did not export createCoinbaseWalletSDK.");
+  const sdkModule = await import("https://esm.sh/@base-org/account");
+  if (typeof sdkModule.createBaseAccountSDK !== "function") {
+    throw new Error("The recommended Coinbase Wallet SDK package @base-org/account did not export createBaseAccountSDK.");
   }
-  const coinbaseWalletSdk = sdkModule.createCoinbaseWalletSDK({ appName: "Base Wallet Read-only Check" });
-  window.__coinbaseWalletSdk = coinbaseWalletSdk;
+  const baseAccountSdk = sdkModule.createBaseAccountSDK({ appName: "Base Wallet Read-only Check" });
+  window.__baseAccountSdk = baseAccountSdk;
   getCryptoKeyAccountFn = null;
-  provider = coinbaseWalletSdk.getProvider();
+  provider = baseAccountSdk.getProvider();
   if (!provider || typeof provider.request !== "function") {
     throw new Error("The Coinbase Wallet SDK provider could not be initialized.");
   }
-  setStatus("Ready. Using the Coinbase Wallet SDK provider. Connect to verify your Smart Wallet account and Base network.");
+  setStatus("Ready. Using the recommended @base-org/account provider. Connect to verify your Smart Wallet account and Base network.");
 } catch (error) {
   const message = error && typeof error.message === "string" ? error.message : "Browser wallet provider could not be loaded.";
   setStatus("Could not initialize the browser wallet provider: " + message, "bad");
@@ -514,8 +514,8 @@ auditButton.addEventListener("click", async () => {
   document.getElementById("checkBaseProvider").addEventListener("click", async () => {
     baseOut.textContent = "Connecting…";
     try {
-      const { createCoinbaseWalletSDK } = await import("https://esm.sh/@coinbase/wallet-sdk@4.4.0");
-      const sdk = createCoinbaseWalletSDK({ appName: "Wallet Address Verification" });
+      const { createBaseAccountSDK } = await import("https://esm.sh/@base-org/account");
+      const sdk = createBaseAccountSDK({ appName: "Wallet Address Verification" });
       const accounts = await sdk.getProvider().request({ method: "eth_requestAccounts" });
       baseAddress = Array.isArray(accounts) && accounts.length ? String(accounts[0] || "") : "";
       show(baseOut, baseAddress, baseAddress ? "" : "No account returned by Base Account SDK.");
@@ -524,7 +524,7 @@ auditButton.addEventListener("click", async () => {
   });
   document.getElementById("checkOfficialBaseSDK").addEventListener("click", async () => {
     const out = document.getElementById("officialBaseSDKResult");
-    out.textContent = "Loading official @base-org/account SDK and checking F5 on Base…";
+    out.textContent = "Checking @base-org/account wallet capabilities for the connected account on Base…";
     out.className = "value";
     try {
       const mod = await import("https://esm.sh/@base-org/account");
@@ -552,10 +552,10 @@ auditButton.addEventListener("click", async () => {
         "Expected delegated Smart Wallet match: " + matches + "\n" +
         "Chain: " + (onBase ? "Base Mainnet (8453)" : chainId) + "\n" +
         "wallet_getCapabilities: " + (capError ? "ERROR: " + capError : "returned") + "\n" +
-        "eip7702Auth advertised: " + advertises + "\n" +
+        "atomic batch capability: " + (baseCaps?.atomic?.status || "not advertised") + "\n" +
         "Capabilities: " + (caps ? JSON.stringify(caps, null, 2) : "unavailable") + "\n\n" +
         "Read-only only: no authorization, signature, owner change, or transaction requested.";
-      out.className = "value " + (matches && onBase && advertises ? "good" : "warn");
+      out.className = "value " + (matches && onBase && ["supported","ready"].includes(baseCaps?.atomic?.status) ? "good" : "warn");
       window.__baseAccountReadOnlySDK = sdk;
     } catch (e) {
       out.textContent = "Official Base Account SDK check failed: " + (e?.message || String(e)) +
@@ -654,9 +654,9 @@ auditButton.addEventListener("click", async () => {
     return "Index " + index + ": unrecognized owner data (" + ownerHex.length / 2 + " bytes)";
   };
   async function getProviderAndVerify() {
-    const sdk = window.__coinbaseWalletSdk;
+    const sdk = window.__baseAccountSdk;
     if (!sdk || typeof sdk.getProvider !== "function") {
-      throw new Error("The Coinbase Wallet SDK is not initialized. Open this page inside the Coinbase/Base app, then connect the Smart Wallet.");
+      throw new Error("The recommended @base-org/account provider is not initialized. Open this page from Coinbase Wallet and connect the existing Smart Wallet.");
     }
     const p = sdk.getProvider();
     if (!p || typeof p.request !== "function") throw new Error("Coinbase Wallet provider is unavailable.");
@@ -670,6 +670,17 @@ auditButton.addEventListener("click", async () => {
     const required = WALLET_CANDIDATES[1].address.toLowerCase();
     if (connected.toLowerCase() !== required) {
       throw new Error("The connected account must be the existing delegated Smart Wallet 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789. The app currently exposes " + (connected || "no account") + ". No transaction was sent.");
+    }
+    let caps = null;
+    try {
+      caps = await p.request({ method: "wallet_getCapabilities", params: [connected, [BASE]] });
+    } catch (error) {
+      throw new Error("The connected Coinbase Wallet did not return EIP-5792 capabilities for the mobile Smart Wallet on Base. Details: " + (error?.message || String(error)) + ". No transaction was sent.");
+    }
+    const chainCaps = caps && (caps[BASE] || caps["8453"]);
+    const atomicStatus = chainCaps?.atomic?.status;
+    if (!["supported", "ready"].includes(atomicStatus)) {
+      throw new Error("Coinbase Wallet does not advertise EIP-5792 atomic call support for this Smart Wallet on Base (reported: " + (atomicStatus || "not advertised") + "). No transaction was sent.");
     }
     const code = await p.request({ method: "eth_getCode", params: [connected, "latest"] });
     if (typeof code !== "string" || !/^0x[0-9a-fA-F]*$/.test(code)) {
