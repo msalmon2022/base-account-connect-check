@@ -855,11 +855,11 @@ auditButton.addEventListener("click", async () => {
         throw new Error("Coinbase did not return a valid EIP-5792 call-batch ID. No success is assumed; check the wallet activity before retrying.");
       }
       setStatus(
-        "Coinbase accepted the wallet_sendCalls request. Waiting for the Smart Wallet call status…\\n" +
-        "FROM: " + connectedSigner + "\\n" +
-        "TO: " + activeWallet + "\\n" +
-        "FUNCTION: addOwnerAddress(address)\\n" +
-        "NEW OWNER: " + TURNKEY_OWNER + "\\n" +
+        "Coinbase accepted the wallet_sendCalls request. Waiting for the Smart Wallet call status…\n" +
+        "FROM: " + connectedSigner + "\n" +
+        "TO: " + activeWallet + "\n" +
+        "FUNCTION: addOwnerAddress(address)\n" +
+        "NEW OWNER: " + TURNKEY_OWNER + "\n" +
         "Call-batch ID: " + callId,
         "warn"
       );
@@ -872,14 +872,14 @@ auditButton.addEventListener("click", async () => {
       }
       if (!callStatus || (Number(callStatus.status) !== 200 && Number(callStatus.status) !== 400)) {
         setStatus(
-          "Coinbase accepted the request, but its call status is still pending or unavailable. Do not submit again until you check wallet activity.\\nCall-batch ID: " + callId,
+          "Coinbase accepted the request, but its call status is still pending or unavailable. Do not submit again until you check wallet activity.\nCall-batch ID: " + callId,
           "warn"
         );
         return;
       }
       if (Number(callStatus.status) !== 200) {
         setStatus(
-          "Coinbase reports that the call batch failed. Turnkey has not been confirmed as an owner.\\nCall-batch ID: " + callId + "\\nStatus response: " + JSON.stringify(callStatus, null, 2),
+          "Coinbase reports that the call batch failed. Turnkey has not been confirmed as an owner.\nCall-batch ID: " + callId + "\nStatus response: " + JSON.stringify(callStatus, null, 2),
           "bad"
         );
         return;
@@ -896,12 +896,12 @@ auditButton.addEventListener("click", async () => {
         "Updated owner entries:",
         ...verifiedOwners.map(o => o.display),
         "Turnkey signer confirmed on-chain: " + verified
-      ].join("\\n");
+      ].join("\n");
       ownersOutput.className = "value " + (verified ? "good" : "warn");
       setStatus(
         verified
-          ? "SUCCESS: Turnkey signer is confirmed in the on-chain owner registry." + (txHash ? "\\nBaseScan: https://basescan.org/tx/" + txHash : "\\nCoinbase completed the call batch; no transaction hash was included in its status response.")
-          : "Coinbase reports the call batch completed, but the owner registry does not yet show Turnkey. Do not retry until the call status and wallet activity are reviewed." + "\\nCall-batch ID: " + callId,
+          ? "SUCCESS: Turnkey signer is confirmed in the on-chain owner registry." + (txHash ? "\nBaseScan: https://basescan.org/tx/" + txHash : "\nCoinbase completed the call batch; no transaction hash was included in its status response.")
+          : "Coinbase reports the call batch completed, but the owner registry does not yet show Turnkey. Do not retry until the call status and wallet activity are reviewed." + "\nCall-batch ID: " + callId,
         verified ? "good" : "warn"
       );
     } catch (error) {
@@ -1150,7 +1150,7 @@ let authenticatedTurnkeyClient = null;
 
 rpIdOutput.textContent =
   "RP ID this test will use: " + location.hostname +
-  "\\nPage origin: " + location.origin;
+  "\nPage origin: " + location.origin;
 
 button.addEventListener("click", async () => {
   button.disabled = true;
@@ -1191,7 +1191,7 @@ button.addEventListener("click", async () => {
     });
     await client.init();
     output.textContent =
-      "Turnkey SDK initialized. Requesting passkey authentication for the EXISTING sub-organization…\\n" +
+      "Turnkey SDK initialized. Requesting passkey authentication for the EXISTING sub-organization…\n" +
       "If the browser offers a passkey, select the existing Turnkey Primary passkey. Do not create a new passkey.";
     const result = await client.loginWithPasskey({
       organizationId: SUB_ORG_ID,
@@ -1205,11 +1205,11 @@ button.addEventListener("click", async () => {
     messageTestOutput.textContent = "Passkey session is active in this page. The message-only signer test is ready.";
     messageTestOutput.className = "value good";
     output.textContent =
-      "SUCCESS: Turnkey authenticated the existing sub-organization user and established a session.\\n" +
-      "Target sub-organization: " + SUB_ORG_ID + "\\n" +
-      "User ID: " + PASSKEY_USER_ID + "\\n" +
-      "RP ID used: " + location.hostname + "\\n" +
-      "Session token: received (hidden; not displayed or copied).\\n" +
+      "SUCCESS: Turnkey authenticated the existing sub-organization user and established a session.\n" +
+      "Target sub-organization: " + SUB_ORG_ID + "\n" +
+      "User ID: " + PASSKEY_USER_ID + "\n" +
+      "RP ID used: " + location.hostname + "\n" +
+      "Session token: received (hidden; not displayed or copied).\n" +
       "No wallet, owner, key, or blockchain transaction was changed.";
     output.className = "value good";
   } catch (error) {
@@ -1220,11 +1220,11 @@ button.addEventListener("click", async () => {
     const message = error?.message || String(error);
     const code = error?.code || error?.name || "unknown";
     output.textContent =
-      "PASSKEY LOGIN DID NOT COMPLETE.\\n" +
-      "RP ID attempted: " + location.hostname + "\\n" +
-      "Page origin: " + location.origin + "\\n" +
-      "Error type: " + code + "\\n" +
-      "Error: " + message + "\\n\\n" +
+      "PASSKEY LOGIN DID NOT COMPLETE.\n" +
+      "RP ID attempted: " + location.hostname + "\n" +
+      "Page origin: " + location.origin + "\n" +
+      "Error type: " + code + "\n" +
+      "Error: " + message + "\n\n" +
       "No new passkey was registered. No wallet or owner changes and no blockchain transactions were made.";
     output.className = "value warn";
   } finally {
@@ -1295,21 +1295,21 @@ messageTestButton.addEventListener("click", async () => {
       throw new Error("A message signature was returned, but its recovered address did not match the existing Turnkey signer.");
     }
     messageTestOutput.textContent =
-      "SUCCESS: Existing Turnkey signer produced a valid message-only signature.\\n" +
-      "Authenticated sub-organization: " + SUB_ORG_ID + "\\n" +
-      "Wallet account found: " + signer.address + "\\n" +
-      "Recovered signer: " + recovered + "\\n" +
-      "Signature verified: true\\n" +
-      "Blockchain transaction created: false\\n" +
-      "Coinbase Smart Wallet owner changed: false\\n" +
-      "Assets moved: false\\n" +
+      "SUCCESS: Existing Turnkey signer produced a valid message-only signature.\n" +
+      "Authenticated sub-organization: " + SUB_ORG_ID + "\n" +
+      "Wallet account found: " + signer.address + "\n" +
+      "Recovered signer: " + recovered + "\n" +
+      "Signature verified: true\n" +
+      "Blockchain transaction created: false\n" +
+      "Coinbase Smart Wallet owner changed: false\n" +
+      "Assets moved: false\n" +
       "Signature and session token were not displayed or copied.";
     messageTestOutput.className = "value good";
   } catch (error) {
     messageTestOutput.textContent =
-      "MESSAGE-ONLY SIGNER TEST DID NOT COMPLETE.\\n" +
-      "Failed stage: " + testStage + "\\n" +
-      (error?.message || String(error)) + "\\n" +
+      "MESSAGE-ONLY SIGNER TEST DID NOT COMPLETE.\n" +
+      "Failed stage: " + testStage + "\n" +
+      (error?.message || String(error)) + "\n" +
       "No blockchain transaction was created. No wallet owner was changed. No assets were moved.";
     messageTestOutput.className = "value warn";
   } finally {
