@@ -32,15 +32,15 @@
   <p>Connect your existing Coinbase F5 smart account on Base Mainnet, then add your existing Turnkey signer as an additional owner.</p>
 
   <section class="panel" id="turnkeyOwnerIntegration">
-    <div class="label">Add existing Turnkey signer to F5 Coinbase Smart Wallet</div>
-    <p>Connect the existing F5 account on Base Mainnet, inspect its current on-chain owners, then submit one owner-add transaction. This does not create a wallet, change the Coinbase account, approve tokens, or transfer assets.</p>
+    <div class="label">Add existing Turnkey signer to Coinbase Smart Wallet</div>
+    <p>Connect the existing Coinbase Smart Wallet account 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789 on Base Mainnet, inspect its on-chain owners, then submit one owner-add transaction. F5 (0x177D…36F5) is a separate ordinary EOA, not this Smart Wallet. This does not create a wallet, approve tokens, or transfer assets.</p>
     <div class="value">Smart account: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
     <div class="value">Turnkey signer to add: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
     <div class="value">Network: Base Mainnet (8453)</div>
-    <button id="turnkeyInspectOwners" class="secondary" type="button">Inspect current F5 owners</button>
-    <pre class="value" id="turnkeyOwnersList" aria-live="polite">Connect the existing Coinbase wallet session, then inspect owners.</pre>
+    <button id="turnkeyInspectOwners" class="secondary" type="button">Inspect current Smart Wallet owners</button>
+    <pre class="value" id="turnkeyOwnersList" aria-live="polite">Connect the Coinbase Smart Wallet account itself, then inspect owners.</pre>
     <button id="turnkeyAddOwner" type="button" disabled>Add Turnkey signer as owner</button>
-    <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Waiting for the F5 owner inspection. No transaction has been sent.</pre>
+    <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Waiting for the Smart Wallet owner inspection. No transaction has been sent.</pre>
   </section>
 
   <section class="panel" id="supabaseRecoveryRequest">
