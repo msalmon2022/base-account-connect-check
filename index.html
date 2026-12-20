@@ -30,6 +30,18 @@
   <div class="mark" aria-hidden="true">B</div>
   <h1>Base Wallet Read-only Check</h1>
   <p>Connect your Coinbase Wallet, confirm the configured address and Base Mainnet, then read public USDC and vault balances from Base.</p>
+
+  <section class="panel" id="supabaseRecoveryRequest">
+    <div class="label">Supabase password recovery</div>
+    <p>Enter the email address shown under Supabase Authentication → Users. This sends a new password-recovery email for your Supabase Auth account.</p>
+    <form id="supabaseRecoveryRequestForm">
+      <label for="supabaseRecoveryEmail">Supabase Auth email</label>
+      <input id="supabaseRecoveryEmail" type="email" autocomplete="email" required
+        style="display:block;width:100%;margin:10px 0;padding:12px;border-radius:8px;border:1px solid #52709b;background:#0b1424;color:#eef2ff">
+      <button id="requestSupabaseRecovery" type="submit">Send Recovery Email</button>
+    </form>
+    <div class="value" id="supabaseRecoveryRequestStatus" aria-live="polite">No recovery email requested yet.</div>
+  </section>
   <button id="connect" type="button">Connect Wallet</button>
   <button id="switch" class="secondary" type="button" hidden>Switch to Base Mainnet</button>
   <button id="audit" class="secondary" type="button" hidden>Run Read-only Wallet Balance Check</button>
@@ -87,17 +99,7 @@
   </section>
 
 
-  <section class="panel" id="supabaseRecoveryRequest">
-    <div class="label">Supabase password recovery</div>
-    <p>Enter the email address shown under Supabase Authentication → Users. This sends a new password-recovery email for your Supabase Auth account.</p>
-    <form id="supabaseRecoveryRequestForm">
-      <label for="supabaseRecoveryEmail">Supabase Auth email</label>
-      <input id="supabaseRecoveryEmail" type="email" autocomplete="email" required
-        style="display:block;width:100%;margin:10px 0;padding:12px;border-radius:8px;border:1px solid #52709b;background:#0b1424;color:#eef2ff">
-      <button id="requestSupabaseRecovery" type="submit">Send Recovery Email</button>
-    </form>
-    <div class="value" id="supabaseRecoveryRequestStatus" aria-live="polite">No recovery email requested yet.</div>
-  </section>
+
 
   <section class="panel" id="supabaseRecovery" hidden>
     <div class="label">Supabase account password recovery</div>
