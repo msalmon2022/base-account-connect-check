@@ -791,19 +791,14 @@ auditButton.addEventListener("click", async () => {
         params: [{ from: connectedSigner, to: activeWallet, value: "0x0", data: ADD_SELECTOR + ownerArg }, "latest"]
       });
       const data = ADD_SELECTOR + ownerArg;
-      const approved = window.confirm(
-        "You are about to add this existing Turnkey signer as an owner of the verified delegated Smart Wallet on Base Mainnet.\n\n" +
-        "FROM (connected delegated Smart Wallet itself): " + connectedSigner + "\n" +
-        "TO (same delegated Smart Wallet; self-call): " + activeWallet + "\n" +
+      setStatus(
+        "Opening the Coinbase Wallet approval now. Review the wallet prompt carefully.\n" +
+        "FROM: " + connectedSigner + "\n" +
+        "TO: " + activeWallet + "\n" +
         "FUNCTION: addOwnerAddress(address)\n" +
-        "NEW OWNER: " + TURNKEY_OWNER + "\n\n" +
-        "This is an owner-management transaction. It does not transfer tokens or grant token allowances. Continue only if the Coinbase Wallet prompt matches this account and network."
+        "NEW OWNER: " + TURNKEY_OWNER + "\n" +
+        "This owner-management call does not transfer tokens or grant token allowances."
       );
-      if (!approved) {
-        setStatus("Cancelled. No transaction was sent.", "warn");
-        return;
-      }
-      setStatus("Requesting the Coinbase Wallet approval for addOwnerAddress(address)…");
       const txHash = await p.request({
         method: "eth_sendTransaction",
         params: [{
