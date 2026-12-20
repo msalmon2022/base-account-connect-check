@@ -588,7 +588,7 @@ auditButton.addEventListener("click", async () => {
       const sdkProvider = await getConnectedWallet();
       const sdkAddress = connectedOwnerAddress;
       const chainId = String(await sdkProvider.request({ method: "eth_chainId" })).toLowerCase();
-      const matches = sdkAddress.toLowerCase() === WALLET.toLowerCase();
+      const matches = sdkAddress.toLowerCase() === "0x177d739935664b6e0b368e8add1e17cd75336f5";
       const onBase = chainId === BASE;
       const alreadyOwner = await checkOwner(sdkProvider);
       capabilityStatus.textContent =
@@ -665,7 +665,7 @@ auditButton.addEventListener("click", async () => {
         (txHash ? "Transaction: https://basescan.org/tx/"+txHash : "Call bundle: "+bundleId), verified ? "good" : "warn");
     } catch(e) {
       setStatus("Integration action did not complete: "+(e?.message||String(e))+"\nNo private key was requested by this page.","bad");
-    } finally { addButton.disabled = ownerPresent === true; }
+    } finally { addButton.disabled = true; }
   });
 })();
 </script>
