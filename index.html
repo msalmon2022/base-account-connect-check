@@ -95,10 +95,12 @@
     <div class="label">Independent wallet provider diagnostic</div>
     <p>Compare the Base Account SDK with the browser wallet provider. These checks only request public account addresses.</p>
     <button id="checkBaseProvider" type="button">Check Coinbase Wallet session SDK</button>
+    <button id="checkOfficialBaseSDK" class="secondary" type="button">Check Official Base Account SDK (read-only)</button>
     <button id="checkInjectedProvider" class="secondary" type="button">Check Browser Wallet Provider</button>
-    <div class="value" id="baseProviderResult">Base SDK: not checked.</div>
+    <div class="value" id="baseProviderResult">Coinbase Wallet SDK: not checked.</div>
+    <div class="value" id="officialBaseSDKResult">Official Base Account SDK: not checked.</div>
     <div class="value" id="injectedProviderResult">Browser provider: not checked.</div>
-    <div class="value" id="providerComparison">Run both checks to compare.</div>
+    <div class="value" id="providerComparison">Run provider checks to compare.</div>
   </section>
 
 
@@ -522,6 +524,47 @@ auditButton.addEventListener("click", async () => {
     } catch (e) { show(baseOut, "", String(e?.message || e)); }
     compare();
   });
+  document.getElementById("checkOfficialBaseSDK").addEventListener("click", async () => {
+    const out = document.getElementById("officialBaseSDKResult");
+    out.textContent = "Loading official @base-org/account SDK and checking F5 on Base…";
+    out.className = "value";
+    try {
+      const mod = await import("https://esm.sh/@base-org/account");
+      if (typeof mod.createBaseAccountSDK !== "function") {
+        throw new Error("The package did not export createBaseAccountSDK. Exports: " + Object.keys(mod).join(", "));
+      }
+      const sdk = mod.createBaseAccountSDK({ appName: "Base Wallet Read-only Check" });
+      const p = sdk.getProvider();
+      if (!p || typeof p.request !== "function") throw new Error("Official Base Account SDK provider unavailable.");
+      const accounts = await p.request({ method: "eth_requestAccounts" });
+      const address = Array.isArray(accounts) && accounts.length ? String(accounts[0]) : "";
+      if (!address) throw new Error("No account returned.");
+      const chainId = String(await p.request({ method: "eth_chainId" })).toLowerCase();
+      let caps = null, capError = null;
+      try {
+        caps = await p.request({ method: "wallet_getCapabilities", params: [address, ["0x2105"]] });
+      } catch (e) { capError = e?.message || String(e); }
+      const baseCaps = caps && (caps["0x2105"] || caps["8453"] || caps);
+      const advertises = !!(baseCaps && Object.prototype.hasOwnProperty.call(baseCaps, "eip7702Auth"));
+      const matches = address.toLowerCase() === expected;
+      const onBase = chainId === "0x2105";
+      out.textContent =
+        "Official SDK: @base-org/account\n" +
+        "Connected account: " + address + "\n" +
+        "Expected F5 match: " + matches + "\n" +
+        "Chain: " + (onBase ? "Base Mainnet (8453)" : chainId) + "\n" +
+        "wallet_getCapabilities: " + (capError ? "ERROR: " + capError : "returned") + "\n" +
+        "eip7702Auth advertised: " + advertises + "\n" +
+        "Capabilities: " + (caps ? JSON.stringify(caps, null, 2) : "unavailable") + "\n\n" +
+        "Read-only only: no authorization, signature, owner change, or transaction requested.";
+      out.className = "value " + (matches && onBase && advertises ? "good" : "warn");
+      window.__baseAccountReadOnlySDK = sdk;
+    } catch (e) {
+      out.textContent = "Official Base Account SDK check failed: " + (e?.message || String(e)) +
+        "\nNo signature or transaction was requested.";
+      out.className = "value warn";
+    }
+  });
   document.getElementById("checkInjectedProvider").addEventListener("click", async () => {
     injectedOut.textContent = "Checking…";
     try {
@@ -689,7 +732,7 @@ auditButton.addEventListener("click", async () => {
       capabilityVerified = matches && onBase && eip7702AuthAdvertised;
       addButton.disabled = true; // No authorization or owner change is attempted by this read-only capability probe.
       capabilityStatus.textContent =
-        "F5 EIP-7702 READ-ONLY CAPABILITY PROBE build: 2026-12-20-R6\\n" +
+        "F5 EIP-7702 READ-ONLY CAPABILITY PROBE build: 2026-12-20-R7\\n" +
         "Connected F5 account: " + sdkAddress + "\\n" +
         "Expected F5 account: " + expectedAddress + "\\n" +
         "Address comparison (trimmed, case-insensitive): " + matches + "\\n" +
