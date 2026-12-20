@@ -31,6 +31,18 @@
   <h1>Base Wallet Read-only Check</h1>
   <p>Connect your Coinbase Wallet, confirm the configured address and Base Mainnet, then read public USDC and vault balances from Base.</p>
 
+  <section class="panel" id="turnkeyOwnerIntegration">
+    <div class="label">Turnkey signer integration — read-only owner check</div>
+    <p>Checks whether the existing Turnkey signer address is already an owner of the existing Coinbase Smart Wallet on Base. This is a public read-only contract call. It does not add an owner or submit a transaction.</p>
+    <div class="value">Coinbase Smart Wallet: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
+    <div class="value">Existing Turnkey signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
+    <button id="turnkeyCheckOwner" class="secondary" type="button">Check existing owner status</button>
+    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Check wallet transaction capabilities (read-only)</button>
+    <pre class="value" id="turnkeyCapabilitiesStatus" aria-live="polite">Transaction capabilities have not been checked.</pre>
+    <button id="turnkeyAddOwner" type="button" disabled title="Unavailable until a supported submission method and Turnkey signing are verified">Add Turnkey signer as wallet owner</button>
+    <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Not checked yet. Connect the Coinbase Smart Wallet on Base Mainnet first.</pre>
+  </section>
+
   <section class="panel" id="supabaseRecoveryRequest">
     <div class="label">Supabase password recovery</div>
     <p>Enter the email address shown under Supabase Authentication → Users. This sends a new password-recovery email for your Supabase Auth account.</p>
@@ -104,17 +116,7 @@
     <pre class="value" id="turnkeyWalletCheckResult" style="white-space:pre-wrap;overflow-wrap:anywhere">Not run yet.</pre>
   </section>
 
-  <section class="panel" id="turnkeyOwnerIntegration">
-    <div class="label">Turnkey signer integration — read-only owner check</div>
-    <p>Checks whether the existing Turnkey signer address is already an owner of the existing Coinbase Smart Wallet on Base. This is a public read-only contract call. It does not add an owner or submit a transaction.</p>
-    <div class="value">Coinbase Smart Wallet: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
-    <div class="value">Existing Turnkey signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
-    <button id="turnkeyCheckOwner" class="secondary" type="button">Check existing owner status</button>
-    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Check wallet transaction capabilities (read-only)</button>
-    <pre class="value" id="turnkeyCapabilitiesStatus" aria-live="polite">Transaction capabilities have not been checked.</pre>
-    <button id="turnkeyAddOwner" type="button" disabled title="Unavailable until a supported submission method and Turnkey signing are verified">Add Turnkey signer as wallet owner</button>
-    <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Not checked yet. Connect the Coinbase Smart Wallet on Base Mainnet first.</pre>
-  </section>
+
 
   <section class="panel" id="supabaseRecovery" hidden>
     <div class="label">Supabase account password recovery</div>
