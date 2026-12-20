@@ -37,7 +37,7 @@
     <div class="value">Coinbase Smart Wallet: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
     <div class="value">Existing Turnkey signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
     <button id="turnkeyCheckOwner" class="secondary" type="button">Check existing owner status</button>
-    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Check wallet transaction capabilities (read-only)</button>
+    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Connect through official Coinbase Wallet SDK (read-only)</button>
     <pre class="value" id="turnkeyCapabilitiesStatus" aria-live="polite">Transaction capabilities have not been checked.</pre>
     <button id="turnkeyAddOwner" type="button" disabled title="Unavailable until a supported submission method and Turnkey signing are verified">Add Turnkey signer as wallet owner</button>
     <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Not checked yet. Connect the Coinbase Smart Wallet on Base Mainnet first.</pre>
@@ -558,32 +558,33 @@ auditButton.addEventListener("click", async () => {
   }
   capabilityButton.addEventListener("click", async () => {
     capabilityButton.disabled = true;
-    capabilityStatus.textContent = "Querying wallet_getCapabilities for the existing Coinbase Smart Wallet on Base Mainnet…";
+    capabilityStatus.textContent = "Opening the documented Coinbase Wallet SDK connection flow. Approve connection only; this does not request a signature or transaction…";
     try {
-      const p = await getConnectedWallet();
-      // EIP-5792 read-only capability discovery. This does not submit a call.
-      const caps = await p.request({
-        method: "wallet_getCapabilities",
-        params: [WALLET, [BASE]]
-      });
-      const chainCaps = caps && (caps[BASE] || caps["0x0"]);
-      if (!caps || typeof caps !== "object") {
-        capabilityStatus.textContent = "The provider returned an unexpected capabilities response: " + JSON.stringify(caps);
-      } else if (!chainCaps) {
-        capabilityStatus.textContent = "The connected provider did not advertise capabilities for Base (0x2105). No transaction was sent. Raw response: " + JSON.stringify(caps);
-      } else {
-        const atomic = chainCaps.atomic && chainCaps.atomic.status ? chainCaps.atomic.status : "not advertised";
-        capabilityStatus.textContent =
-          "wallet_getCapabilities succeeded for " + WALLET + " on Base (0x2105).\n" +
-          "atomic batch status: " + atomic + "\n" +
-          "Advertised Base capabilities: " + JSON.stringify(chainCaps, null, 2) +
-          "\nRead-only check only. This does not prove wallet_sendCalls will be accepted and does not authorize or submit an owner update.";
+      const { createCoinbaseWalletSDK } = await import("https://esm.sh/@coinbase/wallet-sdk@4.4.0");
+      const sdk = createCoinbaseWalletSDK({ appName: "Base Wallet Read-only Check" });
+      const connection = await sdk.connect({ evm: true });
+      const sdkAddress = connection?.evm?.accounts?.[0]?.address;
+      if (typeof sdkAddress !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(sdkAddress)) {
+        throw new Error("Coinbase Wallet SDK did not return an EVM account address. No transaction was sent.");
       }
-    } catch (e) {
-      const msg = e?.message || String(e);
+      const sdkProvider = sdk.evm.getProvider();
+      const chainId = String(await sdkProvider.request({ method: "eth_chainId" })).toLowerCase();
+      const matches = sdkAddress.toLowerCase() === WALLET.toLowerCase();
+      const onBase = chainId === BASE;
       capabilityStatus.textContent =
-        "Capability query failed: " + msg +
-        "\nNo transaction was sent. If the method is unsupported, the next step is to use the Coinbase Wallet SDK's documented provider/connection flow rather than guessing another RPC.";
+        "Official Coinbase Wallet SDK connection completed.\\n" +
+        "Returned account: " + sdkAddress + "\\n" +
+        "Matches configured Coinbase Smart Wallet: " + matches + "\\n" +
+        "Network: " + (onBase ? "Base Mainnet (8453)" : "Chain ID " + chainId) + "\\n" +
+        (matches && onBase
+          ? "PASS: the SDK connected to the existing configured Smart Wallet on Base. This is connection verification only; no signature, owner update, or transaction was requested."
+          : "STOP: this SDK connection does not match the configured wallet and Base network. Do not proceed with owner integration from this session.");
+      capabilityStatus.className = "value " + (matches && onBase ? "good" : "warn");
+    } catch (e) {
+      capabilityStatus.textContent =
+        "Coinbase Wallet SDK connection failed: " + (e?.message || String(e)) +
+        "\\nNo transaction was sent. No owner change was attempted.";
+      capabilityStatus.className = "value warn";
     } finally {
       capabilityButton.disabled = false;
     }
