@@ -37,7 +37,7 @@
     <div class="value">Coinbase Smart Wallet: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
     <div class="value">Existing Turnkey signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
     <button id="turnkeyCheckOwner" class="secondary" type="button">Check existing owner status</button>
-    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Connect existing Smart Wallet through Coinbase Wallet SDK (read-only)</button>
+    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Connect F5 Coinbase Wallet account (read-only)</button>
     <pre class="value" id="turnkeyCapabilitiesStatus" aria-live="polite">Transaction capabilities have not been checked.</pre>
     <button id="turnkeyAddOwner" type="button" disabled title="Unavailable until a supported submission method and Turnkey signing are verified">Add Turnkey signer as wallet owner</button>
     <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Not checked yet. Connect the Coinbase Smart Wallet on Base Mainnet first.</pre>
@@ -150,7 +150,7 @@
   </div>
 </main>
 <script type="module">
-const EXPECTED_ADDRESS = "0x49730Bde4D92d24C7b25Fb03bcB47c6593605789".toLowerCase();
+const EXPECTED_ADDRESS = "0x177D739935664B6eE0B368e8add1E17cD75336F5".toLowerCase();
 const BASE_CHAIN_ID = "0x2105";
 const TOKENS = {
   USDC: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", label: "Base USDC", decimalsFallback: 6 },
@@ -533,59 +533,60 @@ auditButton.addEventListener("click", async () => {
   const addButton = document.getElementById("turnkeyAddOwner");
   let walletProvider = null;
   let ownerPresent = null;
+  let connectedOwnerAddress = null;
   const setStatus = (message, kind="") => {
     status.textContent = message;
     status.className = "value " + kind;
   };
   const arg = TURNKEY_OWNER.slice(2).toLowerCase().padStart(64,"0");
   async function getConnectedWallet() {
-    // Use Coinbase's dedicated Wallet SDK, which supports Smart Wallet
-    // connections. The older Base Account SDK can return a different account.
-    const { createCoinbaseWalletSDK } = await import("https://esm.sh/@coinbase/wallet-sdk@4.4.0");
-    const sdk = createCoinbaseWalletSDK({
-      appName: "Base Wallet Owner Setup",
-      appChainIds: [8453],
-      preference: { options: "smartWalletOnly" }
-    });
-    // SDK 4.x builds expose the EIP-1193 provider in different shapes.
-    // Prefer the flat factory API, then support the documented evm namespace.
-    const p = typeof sdk?.getProvider === "function"
-      ? sdk.getProvider()
-      : typeof sdk?.evm?.getProvider === "function"
-        ? sdk.evm.getProvider()
-        : null;
-    if (!p || typeof p.request !== "function") throw new Error("The Coinbase Wallet SDK provider could not initialize.");
-    // Standard EIP-1193 account request opens the wallet's account-selection
-    // flow. Never substitute the configured address if the wallet returns another.
+    // Connect the F5 Coinbase Wallet account through its injected provider.
+    // The Smart Wallet contract remains a separate target for read-only owner checks.
+    const p = window.ethereum || null;
+    if (!p || typeof p.request !== "function") {
+      throw new Error("No Coinbase Wallet browser provider is available. Open this page in Coinbase Wallet's in-app browser.");
+    }
     const accounts = await p.request({ method: "eth_requestAccounts" });
     const connected = Array.isArray(accounts) && accounts.length ? String(accounts[0]) : "";
-    if (!/^0x[0-9a-fA-F]{40}$/.test(connected)) throw new Error("Coinbase Wallet SDK did not return a valid EVM account. No transaction was sent.");
-    if (connected.toLowerCase() !== WALLET.toLowerCase()) throw new Error("The SDK connected " + connected + ", not the configured Smart Wallet " + WALLET + ". Stop; no owner change was sent.");
+    const expectedF5 = "0x177D739935664B6eE0B368e8add1E17cD75336F5";
+    if (!/^0x[0-9a-fA-F]{40}$/.test(connected)) throw new Error("Coinbase Wallet did not return a valid EVM account. No transaction was sent.");
+    if (connected.toLowerCase() !== expectedF5.toLowerCase()) {
+      throw new Error("Coinbase Wallet returned " + connected + ", not the selected F5 account " + expectedF5 + ". No transaction was sent.");
+    }
     const chain = String(await p.request({ method: "eth_chainId" })).toLowerCase();
-    if (chain !== BASE) throw new Error("The connected Smart Wallet is not on Base Mainnet (8453). No transaction was sent.");
+    if (chain !== BASE) throw new Error("The F5 account is not on Base Mainnet (8453). No transaction was sent.");
+    connectedOwnerAddress = connected;
     walletProvider = p;
     return p;
   }
   async function checkOwner(connectedProvider = null) {
     const p = connectedProvider || await getConnectedWallet();
-    const raw = await p.request({method:"eth_call",params:[{to:WALLET,data:READ_SELECTOR+arg},"latest"]});
-    if (typeof raw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(raw)) throw new Error("The wallet returned an unexpected owner-status response.");
-    ownerPresent = BigInt(raw) !== 0n;
-    // Enable only after exact Smart Wallet verification and a read-only
-    // check proves this signer is not already an owner.
-    addButton.disabled = ownerPresent;
-    setStatus(ownerPresent
-      ? "INTEGRATED: Turnkey signer is already an owner of this Coinbase Smart Wallet. No transaction needed."
-      : "Not integrated yet. The existing Turnkey signer is not currently listed as an owner. This check is read-only; owner addition remains disabled until a supported transaction method is verified.",
-      ownerPresent ? "good" : "warn");
+    const f5Arg = connectedOwnerAddress.slice(2).toLowerCase().padStart(64,"0");
+    const [f5Raw, turnkeyRaw] = await Promise.all([
+      p.request({method:"eth_call",params:[{to:WALLET,data:READ_SELECTOR+f5Arg},"latest"]}),
+      p.request({method:"eth_call",params:[{to:WALLET,data:READ_SELECTOR+arg},"latest"]})
+    ]);
+    if (typeof f5Raw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(f5Raw) ||
+        typeof turnkeyRaw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(turnkeyRaw)) {
+      throw new Error("The Smart Wallet returned an unexpected owner-status response.");
+    }
+    const f5IsOwner = BigInt(f5Raw) !== 0n;
+    ownerPresent = BigInt(turnkeyRaw) !== 0n;
+    addButton.disabled = true;
+    setStatus(
+      "F5 account " + connectedOwnerAddress + " owner of Smart Wallet: " + f5IsOwner +
+      "\\nTurnkey signer " + TURNKEY_OWNER + " owner of Smart Wallet: " + ownerPresent +
+      "\\nRead-only checks only. Owner changes remain disabled.",
+      f5IsOwner ? "good" : "warn"
+    );
     return ownerPresent;
   }
   capabilityButton.addEventListener("click", async () => {
     capabilityButton.disabled = true;
-    capabilityStatus.textContent = "Opening Coinbase Wallet's Smart Wallet account-selection flow. Select the existing configured Smart Wallet and approve connection only; no signature or transaction is requested…";
+    capabilityStatus.textContent = "Opening Coinbase Wallet connection for the F5 account. Approve connection only; no signature or transaction is requested…";
     try {
       const sdkProvider = await getConnectedWallet();
-      const sdkAddress = WALLET;
+      const sdkAddress = connectedOwnerAddress;
       const chainId = String(await sdkProvider.request({ method: "eth_chainId" })).toLowerCase();
       const matches = sdkAddress.toLowerCase() === WALLET.toLowerCase();
       const onBase = chainId === BASE;
@@ -593,12 +594,12 @@ auditButton.addEventListener("click", async () => {
       capabilityStatus.textContent =
         "Coinbase Wallet SDK connection completed.\\n" +
         "Returned account: " + sdkAddress + "\\n" +
-        "Matches configured Coinbase Smart Wallet: " + matches + "\\n" +
+        "Matches selected F5 Coinbase Wallet account: " + matches + "\\n" +
         "Network: " + (onBase ? "Base Mainnet (8453)" : "Chain ID " + chainId) + "\\n" +
         (matches && onBase
           ? (alreadyOwner
               ? "PASS: the signer is already an owner. No transaction is needed."
-              : "PASS: correct Smart Wallet verified. The owner-add button is enabled; clicking it will request one owner-management operation for your approval.")
+              : "PASS: F5 account connected and Smart Wallet owner status read. Owner-changing actions remain disabled in this read-only test.")
           : "STOP: this SDK connection does not match the configured wallet and Base network. Do not proceed with owner integration from this session.");
       capabilityStatus.className = "value " + (matches && onBase ? "good" : "warn");
     } catch (e) {
