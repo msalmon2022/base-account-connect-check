@@ -33,13 +33,13 @@
 
   <section class="panel" id="turnkeyOwnerIntegration">
     <div class="label">Turnkey signer integration — F5 read-only inspection</div>
-    <p>Inspects the connected F5 account on Base Mainnet and reads its EIP-7702 delegation and owner-registry responses. This build is read-only: adding an owner and sending transactions are disabled.</p>
+    <p>Inspects F5 on Base Mainnet for EIP-7702 delegation. It does not query an assumed owner registry. This build is read-only.</p>
     <div class="value">Coinbase Smart Wallet: 0x177D739935664B6eE0B368e8add1E17cD75336F5</div>
     <div class="value">Existing Turnkey signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
-    <button id="turnkeyCheckOwner" class="secondary" type="button">Check existing owner status</button>
-    <button id="turnkeyInspectOwners" class="secondary" type="button">Inspect current Smart Wallet owners (read-only)</button>
-    <pre class="value" id="turnkeyOwnersList" aria-live="polite">Current owner list has not been inspected.</pre>
-    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Connect Smart Wallet through Coinbase Wallet SDK (read-only)</button>
+    <button id="turnkeyCheckOwner" class="secondary" type="button">Inspect F5 account type</button>
+    <button id="turnkeyInspectOwners" class="secondary" type="button">Inspect F5 EIP-7702 status (read-only)</button>
+    <pre class="value" id="turnkeyOwnersList" aria-live="polite">F5 account status has not been inspected.</pre>
+    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Connect F5 through Coinbase Wallet SDK (read-only)</button>
     <pre class="value" id="turnkeyCapabilitiesStatus" aria-live="polite">Transaction capabilities have not been checked.</pre>
     <button id="turnkeyAddOwner" type="button" disabled title="First verify the connected F5 account is an existing wallet owner and the Turnkey signer is not already an owner">Owner changes disabled in read-only inspection</button>
     <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Not checked yet. Connect F5 on Base Mainnet first. Read-only inspection only.</pre>
@@ -617,76 +617,40 @@ auditButton.addEventListener("click", async () => {
     return "Index " + index + ": unrecognized owner data (" + ownerHex.length / 2 + " bytes): 0x" + ownerHex;
   }
   async function inspectOwners(p) {
+    const chain = String(await p.request({method:"eth_chainId"})).toLowerCase();
     const code = await p.request({method:"eth_getCode",params:[WALLET,"latest"]});
-    if (typeof code !== "string" || code === "0x" || code === "0x0") {
-      throw new Error("The configured Smart Wallet address has no deployed contract code on Base.");
-    }
+    if (typeof code !== "string" || !/^0x[0-9a-fA-F]*$/.test(code)) throw new Error("Base returned an invalid eth_getCode response for F5.");
     const codeHex = code.toLowerCase();
+    const isEmpty = codeHex === "0x" || codeHex === "0x0";
     const is7702Delegation = /^0xef0100[0-9a-f]{40}$/.test(codeHex);
     const delegationTarget = is7702Delegation ? "0x" + codeHex.slice(8) : null;
-    const implementationSlot = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
-    const implementationRaw = await p.request({method:"eth_getStorageAt",params:[WALLET,implementationSlot,"latest"]});
-    const implementationAddress = typeof implementationRaw === "string" && /^0x[0-9a-fA-F]{64}$/.test(implementationRaw)
-      ? "0x" + implementationRaw.slice(-40) : null;
-    const nonceTrackerRaw = await p.request({method:"eth_call",params:[{to:WALLET,data:"0x5c60da1b"},"latest"]}).catch(() => null);
-    const nonceTrackerAddress = typeof nonceTrackerRaw === "string" && /^0x[0-9a-fA-F]{64}$/.test(nonceTrackerRaw)
-      ? "0x" + nonceTrackerRaw.slice(-40) : null;
-    const countRaw = await p.request({method:"eth_call",params:[{to:WALLET,data:NEXT_OWNER_INDEX_SELECTOR},"latest"]});
-    if (typeof countRaw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(countRaw)) {
-      throw new Error("The wallet returned an invalid nextOwnerIndex response.");
-    }
-    const nextIndex = Number(BigInt(countRaw));
-    if (!Number.isSafeInteger(nextIndex) || nextIndex > 100) {
-      throw new Error("Owner index count is outside the safe inspection limit (100).");
-    }
-    const owners = [];
-    for (let i = 0; i < nextIndex; i++) {
-      const indexArg = BigInt(i).toString(16).padStart(64,"0");
-      const raw = await p.request({method:"eth_call",params:[{to:WALLET,data:OWNER_AT_INDEX_SELECTOR+indexArg},"latest"]});
-      owners.push(describeOwner(decodeDynamicBytes(raw), i));
-    }
-    return "Wallet runtime code: " + (code.length - 2) / 2 + " bytes\\n" +
+    let targetCode = null;
+    if (delegationTarget) targetCode = await p.request({method:"eth_getCode",params:[delegationTarget,"latest"]});
+    const targetLength = typeof targetCode === "string" ? (targetCode === "0x" ? 0 : (targetCode.length - 2) / 2) + " bytes" : "not checked";
+    return "F5 account: " + WALLET + "\\n" +
+      "Chain ID: " + chain + (chain === BASE ? " (Base Mainnet)" : " (NOT Base Mainnet)") + "\\n" +
       "Raw runtime code: " + code + "\\n" +
-      (is7702Delegation
-        ? "EIP-7702 delegation detected. Delegate target: " + delegationTarget + "\\n" +
-          (delegationTarget === "0x7702cb554e6bfb442cb743a7df23154544a7176c"
-            ? "Delegate target matches Coinbase/Base EIP7702Proxy.\\n"
-            : "Delegate target does NOT match the published Coinbase/Base EIP7702Proxy address. Stop before any owner change.\\n")
-        : "EIP-7702 delegation designator: not detected.\\n") +
-      "ERC-1967 implementation storage slot: " + implementationSlot + "\\n" +
-      "Implementation slot raw value: " + String(implementationRaw) + "\\n" +
-      "Resolved implementation address: " + String(implementationAddress) + "\\n" +
-      "Proxy nonceTracker() response: " + String(nonceTrackerRaw) + "\\n" +
-      "Resolved nonce tracker address: " + String(nonceTrackerAddress) + "\\n" +
-      "Next owner index: " + nextIndex + "\\n" +
-      (owners.length ? owners.join("\\n") : "No owner indexes returned.");
+      "Runtime code length: " + (isEmpty ? 0 : (code.length - 2) / 2) + " bytes\\n" +
+      "Account classification: " + (isEmpty ? "Ordinary EOA / no deployed code" : is7702Delegation ? "EIP-7702 delegated account" : "Contract account or unrecognized runtime code") + "\\n" +
+      "EIP-7702 delegation detected: " + is7702Delegation + "\\n" +
+      "Delegate target: " + (delegationTarget || "None") + "\\n" +
+      "Delegate target runtime code length: " + targetLength + "\\n" +
+      "Turnkey signer: " + TURNKEY_OWNER + "\\n" +
+      "Owner registry queried: NO (no verified Smart Wallet ABI/account type established).\\n" +
+      "No transaction, signature, owner change, or key import was requested.";
   }
   async function checkOwner(connectedProvider = null) {
     const p = connectedProvider || await getConnectedWallet();
-    const f5Arg = connectedOwnerAddress.slice(2).toLowerCase().padStart(64,"0");
-    const [f5Raw, turnkeyRaw] = await Promise.all([
-      p.request({method:"eth_call",params:[{to:WALLET,data:READ_SELECTOR+f5Arg},"latest"]}),
-      p.request({method:"eth_call",params:[{to:WALLET,data:READ_SELECTOR+arg},"latest"]})
-    ]);
-    if (typeof f5Raw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(f5Raw) ||
-        typeof turnkeyRaw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(turnkeyRaw)) {
-      throw new Error("The Smart Wallet returned an unexpected owner-status response.");
-    }
-    const f5IsOwner = BigInt(f5Raw) !== 0n;
-    f5OwnerPresent = f5IsOwner;
-    ownerPresent = BigInt(turnkeyRaw) !== 0n;
-    addButton.disabled = true; // Read-only F5 inspection: owner changes intentionally disabled.
-    setStatus(
-      "Connected Smart Wallet " + connectedOwnerAddress + " is registered as an owner: " + f5IsOwner +
-      "\\nTurnkey signer " + TURNKEY_OWNER + " owner of Smart Wallet: " + ownerPresent +
-      "\\nOwner-add action is " + (f5OwnerPresent && !ownerPresent ? "available after capability verification." : "not available for this owner state."),
-      f5IsOwner ? "good" : "warn"
-    );
-    return ownerPresent;
+    const diagnostic = await inspectOwners(p);
+    ownerPresent = null;
+    f5OwnerPresent = false;
+    addButton.disabled = true;
+    setStatus(diagnostic, "warn");
+    return false;
   }
   inspectOwnersButton.addEventListener("click", async () => {
     inspectOwnersButton.disabled = true;
-    ownersList.textContent = "Reading the Smart Wallet's current owner registry with eth_call only…";
+    ownersList.textContent = "Reading F5 code and EIP-7702 delegation with read-only RPC calls…";
     try {
       const p = await getConnectedWallet();
       ownersList.textContent = await inspectOwners(p);
@@ -700,7 +664,7 @@ auditButton.addEventListener("click", async () => {
   });
   capabilityButton.addEventListener("click", async () => {
     capabilityButton.disabled = true;
-    capabilityStatus.textContent = "Opening Coinbase Wallet SDK connection for the Smart Wallet. Approve connection only; no signature or transaction is requested…";
+    capabilityStatus.textContent = "Opening Coinbase Wallet SDK connection for F5. Connection only; no signature or transaction is requested…";
     try {
       const sdkProvider = await getConnectedWallet();
       const sdkAddress = String(connectedOwnerAddress || "").trim();
@@ -709,11 +673,11 @@ auditButton.addEventListener("click", async () => {
       const chainId = String(await sdkProvider.request({ method: "eth_chainId" })).toLowerCase();
       const matches = normalizedAddress === expectedAddress;
       const onBase = chainId === BASE;
-      const alreadyOwner = await checkOwner(sdkProvider);
+      const diagnostic = await inspectOwners(sdkProvider);
       capabilityVerified = matches && onBase;
       addButton.disabled = true; // Read-only F5 inspection: owner changes intentionally disabled.
       capabilityStatus.textContent =
-        "F5 ACCOUNT READ-ONLY CHECK build: 2026-12-20-R4\\n" +
+        "F5 EIP-7702 READ-ONLY CHECK build: 2026-12-20-R5\\n" +
         "Connected F5 account: " + sdkAddress + "\\n" +
         "Expected F5 account: " + expectedAddress + "\\n" +
         "Address comparison (trimmed, case-insensitive): " + matches + "\\n" +
