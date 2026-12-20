@@ -37,7 +37,7 @@
     <div class="value">Coinbase Smart Wallet: 0x49730Bde4D92d24C7b25Fb03bcB47c6593605789</div>
     <div class="value">Existing Turnkey signer: 0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA</div>
     <button id="turnkeyCheckOwner" class="secondary" type="button">Check existing owner status</button>
-    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Connect through official Coinbase Wallet SDK (read-only)</button>
+    <button id="turnkeyCheckCapabilities" class="secondary" type="button">Connect existing Smart Wallet through Coinbase Wallet SDK (read-only)</button>
     <pre class="value" id="turnkeyCapabilitiesStatus" aria-live="polite">Transaction capabilities have not been checked.</pre>
     <button id="turnkeyAddOwner" type="button" disabled title="Unavailable until a supported submission method and Turnkey signing are verified">Add Turnkey signer as wallet owner</button>
     <pre class="value" id="turnkeyOwnerStatus" aria-live="polite">Not checked yet. Connect the Coinbase Smart Wallet on Base Mainnet first.</pre>
@@ -539,16 +539,17 @@ auditButton.addEventListener("click", async () => {
   };
   const arg = TURNKEY_OWNER.slice(2).toLowerCase().padStart(64,"0");
   async function getConnectedWallet() {
-    // Use Coinbase's currently recommended Smart Wallet SDK. The Coinbase
-    // browser extension does not support Smart Wallet accounts.
-    const { createBaseAccountSDK } = await import("https://esm.sh/@base-org/account");
-    const sdk = createBaseAccountSDK({ appName: "Base Wallet Owner Setup" });
-    const p = sdk.getProvider();
-    if (!p || typeof p.request !== "function") throw new Error("The official Coinbase Smart Wallet provider could not initialize.");
-    const connection = await p.request({ method: "wallet_connect", params: [{ version: "1" }] });
-    const accounts = Array.isArray(connection?.accounts) ? connection.accounts : [];
-    const connected = accounts.length ? String(accounts[0]?.address || accounts[0]) : "";
-    if (!/^0x[0-9a-fA-F]{40}$/.test(connected)) throw new Error("Coinbase Wallet SDK did not return an EVM Smart Wallet address. No transaction was sent.");
+    // Use Coinbase's dedicated Wallet SDK, which supports Smart Wallet
+    // connections. The older Base Account SDK can return a different account.
+    const { createCoinbaseWalletSDK } = await import("https://esm.sh/@coinbase/wallet-sdk@4.4.0");
+    const sdk = createCoinbaseWalletSDK({ appName: "Base Wallet Owner Setup" });
+    const p = sdk.evm.getProvider();
+    if (!p || typeof p.request !== "function") throw new Error("The Coinbase Wallet SDK provider could not initialize.");
+    // Standard EIP-1193 account request opens the wallet's account-selection
+    // flow. Never substitute the configured address if the wallet returns another.
+    const accounts = await p.request({ method: "eth_requestAccounts" });
+    const connected = Array.isArray(accounts) && accounts.length ? String(accounts[0]) : "";
+    if (!/^0x[0-9a-fA-F]{40}$/.test(connected)) throw new Error("Coinbase Wallet SDK did not return a valid EVM account. No transaction was sent.");
     if (connected.toLowerCase() !== WALLET.toLowerCase()) throw new Error("The SDK connected " + connected + ", not the configured Smart Wallet " + WALLET + ". Stop; no owner change was sent.");
     const chain = String(await p.request({ method: "eth_chainId" })).toLowerCase();
     if (chain !== BASE) throw new Error("The connected Smart Wallet is not on Base Mainnet (8453). No transaction was sent.");
@@ -571,7 +572,7 @@ auditButton.addEventListener("click", async () => {
   }
   capabilityButton.addEventListener("click", async () => {
     capabilityButton.disabled = true;
-    capabilityStatus.textContent = "Opening the documented Coinbase Wallet SDK connection flow. Approve connection only; this does not request a signature or transaction…";
+    capabilityStatus.textContent = "Opening Coinbase Wallet's Smart Wallet account-selection flow. Select the existing configured Smart Wallet and approve connection only; no signature or transaction is requested…";
     try {
       const sdkProvider = await getConnectedWallet();
       const sdkAddress = WALLET;
@@ -580,7 +581,7 @@ auditButton.addEventListener("click", async () => {
       const onBase = chainId === BASE;
       const alreadyOwner = await checkOwner(sdkProvider);
       capabilityStatus.textContent =
-        "Official Coinbase Wallet SDK connection completed.\\n" +
+        "Coinbase Wallet SDK connection completed.\\n" +
         "Returned account: " + sdkAddress + "\\n" +
         "Matches configured Coinbase Smart Wallet: " + matches + "\\n" +
         "Network: " + (onBase ? "Base Mainnet (8453)" : "Chain ID " + chainId) + "\\n" +
