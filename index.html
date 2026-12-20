@@ -601,6 +601,9 @@ auditButton.addEventListener("click", async () => {
     if (typeof code !== "string" || code === "0x" || code === "0x0") {
       throw new Error("The configured Smart Wallet address has no deployed contract code on Base.");
     }
+    const codeHex = code.toLowerCase();
+    const is7702Delegation = /^0xef0100[0-9a-f]{40}$/.test(codeHex);
+    const delegationTarget = is7702Delegation ? "0x" + codeHex.slice(8) : null;
     const countRaw = await p.request({method:"eth_call",params:[{to:WALLET,data:NEXT_OWNER_INDEX_SELECTOR},"latest"]});
     if (typeof countRaw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(countRaw)) {
       throw new Error("The wallet returned an invalid nextOwnerIndex response.");
@@ -615,7 +618,14 @@ auditButton.addEventListener("click", async () => {
       const raw = await p.request({method:"eth_call",params:[{to:WALLET,data:OWNER_AT_INDEX_SELECTOR+indexArg},"latest"]});
       owners.push(describeOwner(decodeDynamicBytes(raw), i));
     }
-    return "Wallet contract code: present (" + (code.length - 2) / 2 + " bytes)\\n" +
+    return "Wallet runtime code: " + (code.length - 2) / 2 + " bytes\\n" +
+      "Raw runtime code: " + code + "\\n" +
+      (is7702Delegation
+        ? "EIP-7702 delegation detected. Delegate target: " + delegationTarget + "\\n" +
+          (delegationTarget === "0x7702cb554e6bfb442cb743a7df23154544a7176c"
+            ? "Delegate target matches Coinbase/Base EIP7702Proxy.\\n"
+            : "Delegate target does NOT match the published Coinbase/Base EIP7702Proxy address. Do not submit an owner change until this target is identified.\\n")
+        : "EIP-7702 delegation designator: not detected.\\n") +
       "Next owner index: " + nextIndex + "\\n" +
       (owners.length ? owners.join("\\n") : "No owner indexes returned.");
   }
