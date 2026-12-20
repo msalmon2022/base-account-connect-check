@@ -586,15 +586,19 @@ auditButton.addEventListener("click", async () => {
     capabilityStatus.textContent = "Opening Coinbase Wallet connection for the F5 account. Approve connection only; no signature or transaction is requested…";
     try {
       const sdkProvider = await getConnectedWallet();
-      const sdkAddress = connectedOwnerAddress;
+      const sdkAddress = String(connectedOwnerAddress || "").trim();
+      const normalizedAddress = sdkAddress.toLowerCase();
+      const expectedAddress = EXPECTED_ADDRESS.trim().toLowerCase();
       const chainId = String(await sdkProvider.request({ method: "eth_chainId" })).toLowerCase();
-      const matches = sdkAddress.toLowerCase() === "0x177d739935664b6e0b368e8add1e17cd75336f5";
+      const matches = normalizedAddress === expectedAddress;
       const onBase = chainId === BASE;
       const alreadyOwner = await checkOwner(sdkProvider);
       capabilityStatus.textContent =
-        "Coinbase Wallet SDK connection completed.\\n" +
-        "Returned account: " + sdkAddress + "\\n" +
-        "Matches selected F5 Coinbase Wallet account: " + matches + "\\n" +
+        "F5 READ-ONLY CHECK build: 2026-12-20-R2\\n" +
+        "Connected Coinbase Wallet account: " + sdkAddress + "\\n" +
+        "Expected F5 account: " + expectedAddress + "\\n" +
+        "Address comparison (trimmed, case-insensitive): " + matches + "\\n" +
+        "Connected address length: " + sdkAddress.length + " characters\\n" +
         "Network: " + (onBase ? "Base Mainnet (8453)" : "Chain ID " + chainId) + "\\n" +
         (matches && onBase
           ? (alreadyOwner
