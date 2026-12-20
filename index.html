@@ -535,7 +535,7 @@ auditButton.addEventListener("click", async () => {
   const WALLET = "0x49730Bde4D92d24C7b25Fb03bcB47c6593605789";
   const TURNKEY_OWNER = "0xc8849f32bd8e5F42923B9c16ecaC48D09fE371dA";
   const BASE = "0x2105";
-  // This is a separate JavaScript module, so it must define its own F5 constant.
+  // This module independently verifies the connected Smart Wallet address.
   const EXPECTED_ADDRESS = WALLET.toLowerCase();
   const READ_SELECTOR = "0xa2e1a8d8";
   const ADD_SELECTOR = "0x0f0f3f24";
@@ -669,7 +669,7 @@ auditButton.addEventListener("click", async () => {
     ownerPresent = BigInt(turnkeyRaw) !== 0n;
     addButton.disabled = !(capabilityVerified && f5OwnerPresent && !ownerPresent);
     setStatus(
-      "F5 account " + connectedOwnerAddress + " owner of Smart Wallet: " + f5IsOwner +
+      "Connected Smart Wallet " + connectedOwnerAddress + " is registered as an owner: " + f5IsOwner +
       "\\nTurnkey signer " + TURNKEY_OWNER + " owner of Smart Wallet: " + ownerPresent +
       "\\nOwner-add action is " + (f5OwnerPresent && !ownerPresent ? "available after capability verification." : "not available for this owner state."),
       f5IsOwner ? "good" : "warn"
@@ -692,7 +692,7 @@ auditButton.addEventListener("click", async () => {
   });
   capabilityButton.addEventListener("click", async () => {
     capabilityButton.disabled = true;
-    capabilityStatus.textContent = "Opening Coinbase Wallet connection for the F5 account. Approve connection only; no signature or transaction is requested…";
+    capabilityStatus.textContent = "Opening Coinbase Wallet SDK connection for the Smart Wallet. Approve connection only; no signature or transaction is requested…";
     try {
       const sdkProvider = await getConnectedWallet();
       const sdkAddress = String(connectedOwnerAddress || "").trim();
@@ -705,7 +705,7 @@ auditButton.addEventListener("click", async () => {
       capabilityVerified = matches && onBase;
       addButton.disabled = !(capabilityVerified && f5OwnerPresent && !alreadyOwner);
       capabilityStatus.textContent =
-        "SMART WALLET READ-ONLY CHECK build: 2026-12-20-R2\\n" +
+        "SMART WALLET READ-ONLY CHECK build: 2026-12-20-R3\\n" +
         "Connected Coinbase Smart Wallet account: " + sdkAddress + "\\n" +
         "Expected Smart Wallet account: " + expectedAddress + "\\n" +
         "Address comparison (trimmed, case-insensitive): " + matches + "\\n" +
