@@ -542,8 +542,18 @@ auditButton.addEventListener("click", async () => {
     // Use Coinbase's dedicated Wallet SDK, which supports Smart Wallet
     // connections. The older Base Account SDK can return a different account.
     const { createCoinbaseWalletSDK } = await import("https://esm.sh/@coinbase/wallet-sdk@4.4.0");
-    const sdk = createCoinbaseWalletSDK({ appName: "Base Wallet Owner Setup" });
-    const p = sdk.evm.getProvider();
+    const sdk = createCoinbaseWalletSDK({
+      appName: "Base Wallet Owner Setup",
+      appChainIds: [8453],
+      preference: { options: "smartWalletOnly" }
+    });
+    // SDK 4.x builds expose the EIP-1193 provider in different shapes.
+    // Prefer the flat factory API, then support the documented evm namespace.
+    const p = typeof sdk?.getProvider === "function"
+      ? sdk.getProvider()
+      : typeof sdk?.evm?.getProvider === "function"
+        ? sdk.evm.getProvider()
+        : null;
     if (!p || typeof p.request !== "function") throw new Error("The Coinbase Wallet SDK provider could not initialize.");
     // Standard EIP-1193 account request opens the wallet's account-selection
     // flow. Never substitute the configured address if the wallet returns another.
