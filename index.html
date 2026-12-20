@@ -581,11 +581,11 @@ auditButton.addEventListener("click", async () => {
       const eip7702 = !!(baseCaps && Object.prototype.hasOwnProperty.call(baseCaps, "eip7702Auth"));
       const matches = injectedAddress.toLowerCase() === expected;
       injectedOut.textContent =
-        "Injected provider account: " + injectedAddress + "\\n" +
-        "Expected F5 match: " + matches + "\\n" +
-        "Chain: " + (chain === "0x2105" ? "Base Mainnet (8453)" : chain) + "\\n" +
-        "wallet_getCapabilities: " + (capError ? "ERROR: " + capError : "returned") + "\\n" +
-        "eip7702Auth advertised: " + eip7702 + "\\n" +
+        "Injected provider account: " + injectedAddress + "\n" +
+        "Expected F5 match: " + matches + "\n" +
+        "Chain: " + (chain === "0x2105" ? "Base Mainnet (8453)" : chain) + "\n" +
+        "wallet_getCapabilities: " + (capError ? "ERROR: " + capError : "returned") + "\n" +
+        "eip7702Auth advertised: " + eip7702 + "\n" +
         "Capabilities: " + (caps ? JSON.stringify(caps, null, 2) : "unavailable");
       injectedOut.className = "value " + (matches && chain === "0x2105" ? "good" : "warn");
     } catch (e) { show(injectedOut, "", String(e?.message || e)); }
