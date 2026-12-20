@@ -791,22 +791,42 @@ auditButton.addEventListener("click", async () => {
         params: [{ from: connectedSigner, to: activeWallet, value: "0x0", data: ADD_SELECTOR + ownerArg }, "latest"]
       });
       const data = ADD_SELECTOR + ownerArg;
+      const txRequest = { from: connectedSigner, to: activeWallet, value: "0x0", data };
+      setStatus("Estimating the Base network fee before opening Coinbase approval…", "warn");
+      const [gasHex, gasPriceHex, balanceHex] = await Promise.all([
+        p.request({ method: "eth_estimateGas", params: [txRequest] }),
+        p.request({ method: "eth_gasPrice", params: [] }),
+        p.request({ method: "eth_getBalance", params: [activeWallet, "latest"] })
+      ]);
+      const gasLimit = BigInt(gasHex);
+      const gasPrice = BigInt(gasPriceHex);
+      const balance = BigInt(balanceHex);
+      const estimatedFee = gasLimit * gasPrice;
+      const safetyFee = estimatedFee * 120n / 100n;
+      const toEth = value => (Number(value) / 1e18).toFixed(12);
+      const toGwei = value => (Number(value) / 1e9).toFixed(6);
+      const feeReport =
+        "Base ETH balance: " + toEth(balance) + " ETH\n" +
+        "Estimated gas limit: " + gasLimit.toString() + "\n" +
+        "Current gas price: " + toGwei(gasPrice) + " gwei\n" +
+        "Estimated network fee: " + toEth(estimatedFee) + " ETH\n" +
+        "Suggested balance with 20% buffer: " + toEth(safetyFee) + " ETH";
+      if (balance < safetyFee) {
+        setStatus("Insufficient Base ETH for the estimated fee plus a 20% buffer. No transaction was sent.\n\n" + feeReport, "bad");
+        return;
+      }
       setStatus(
-        "Opening the Coinbase Wallet approval now. Review the wallet prompt carefully.\n" +
+        "Gas estimate completed. Coinbase approval is next.\n\n" + feeReport + "\n\n" +
         "FROM: " + connectedSigner + "\n" +
         "TO: " + activeWallet + "\n" +
         "FUNCTION: addOwnerAddress(address)\n" +
         "NEW OWNER: " + TURNKEY_OWNER + "\n" +
-        "This owner-management call does not transfer tokens or grant token allowances."
+        "This owner-management call does not transfer tokens or grant token allowances. Review the Coinbase prompt carefully.",
+        "good"
       );
       const txHash = await p.request({
         method: "eth_sendTransaction",
-        params: [{
-          from: connectedSigner,
-          to: activeWallet,
-          value: "0x0",
-          data
-        }]
+        params: [txRequest]
       });
       if (typeof txHash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
         throw new Error("Wallet did not return a valid transaction hash. No success is assumed.");
