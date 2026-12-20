@@ -86,6 +86,22 @@
     <div class="value" id="turnkeyOwnerStatus">Not checked yet.</div>
   </section>
 
+
+  <section class="panel" id="supabaseRecovery" hidden>
+    <div class="label">Supabase account password recovery</div>
+    <p id="recoveryMessage">Use this form to set a new password for your Supabase Auth account.</p>
+    <form id="recoveryForm">
+      <label for="newSupabasePassword">New password</label>
+      <input id="newSupabasePassword" type="password" minlength="8" autocomplete="new-password" required
+        style="display:block;width:100%;margin:10px 0;padding:12px;border-radius:8px;border:1px solid #52709b;background:#0b1424;color:#eef2ff">
+      <label for="confirmSupabasePassword">Confirm new password</label>
+      <input id="confirmSupabasePassword" type="password" minlength="8" autocomplete="new-password" required
+        style="display:block;width:100%;margin:10px 0;padding:12px;border-radius:8px;border:1px solid #52709b;background:#0b1424;color:#eef2ff">
+      <button id="saveSupabasePassword" type="submit">Set new password</button>
+    </form>
+    <div class="value" id="recoveryStatus" aria-live="polite">Waiting for a valid Supabase recovery session.</div>
+  </section>
+
   <div class="notice">
     <p><strong>Safety:</strong> Balance and vault checks only read public blockchain data. The optional app-subaccount creation asks Coinbase Wallet to create an empty app-specific account. It does not fund that account, request spend permissions, approve tokens, or transfer funds. Do not approve any prompt that requests token spending or a transfer.</p>
     <p>Never share your recovery phrase or private keys. If a wallet prompt asks you to sign, approve, or send anything, cancel it.</p>
@@ -547,6 +563,92 @@ auditButton.addEventListener("click", async () => {
     } finally { addButton.disabled = ownerPresent === true; }
   });
 })();
+</script>
+
+
+<script type="module">
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const SUPABASE_URL = "https://hqedkxjrovvnrpuabwni.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_TrcNEYtLCdV6KnfT6BCRA_piaJDdqO";
+const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+});
+
+const panel = document.getElementById("supabaseRecovery");
+const message = document.getElementById("recoveryMessage");
+const form = document.getElementById("recoveryForm");
+const status = document.getElementById("recoveryStatus");
+const submit = document.getElementById("saveSupabasePassword");
+let recoverySessionReady = false;
+
+function showRecoveryForm(text) {
+  recoverySessionReady = true;
+  panel.hidden = false;
+  message.textContent = text;
+  status.textContent = "Recovery session verified. Choose a new password.";
+  status.className = "value good";
+}
+
+supabase.auth.onAuthStateChange((event, session) => {
+  if (event === "PASSWORD_RECOVERY" && session) {
+    showRecoveryForm("Your recovery link is accepted. Set a new password below.");
+  }
+});
+
+(async () => {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) {
+    panel.hidden = false;
+    status.textContent = "Could not verify recovery session: " + error.message;
+    status.className = "value bad";
+    return;
+  }
+  if (data.session && new URLSearchParams(location.hash.slice(1)).get("type") === "recovery") {
+    showRecoveryForm("Your recovery link is accepted. Set a new password below.");
+  } else if (new URLSearchParams(location.hash.slice(1)).has("error")) {
+    panel.hidden = false;
+    status.textContent = "The recovery link was rejected or expired. Request a fresh recovery email.";
+    status.className = "value warn";
+  }
+})();
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!recoverySessionReady) {
+    status.textContent = "No valid recovery session is active. Request a fresh recovery email first.";
+    status.className = "value warn";
+    return;
+  }
+  const password = document.getElementById("newSupabasePassword").value;
+  const confirmation = document.getElementById("confirmSupabasePassword").value;
+  if (password.length < 8) {
+    status.textContent = "Use a password with at least 8 characters.";
+    status.className = "value warn";
+    return;
+  }
+  if (password !== confirmation) {
+    status.textContent = "The passwords do not match.";
+    status.className = "value warn";
+    return;
+  }
+  submit.disabled = true;
+  status.textContent = "Updating your Supabase Auth password…";
+  status.className = "value";
+  try {
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw error;
+    status.textContent = "Password updated successfully. Your Supabase Auth session is now active. You can return to the inspection workflow.";
+    status.className = "value good";
+    form.hidden = true;
+    history.replaceState(null, "", location.pathname + location.search);
+  } catch (error) {
+    status.textContent = "Password update failed: " + (error?.message || String(error));
+    status.className = "value bad";
+  } finally {
+    submit.disabled = false;
+  }
+});
 </script>
 
 </body>
