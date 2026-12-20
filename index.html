@@ -780,16 +780,16 @@ auditButton.addEventListener("click", async () => {
         o.bytes.length === 64 && o.bytes.slice(24) === TURNKEY_OWNER.slice(2).toLowerCase()
       );
       if (connectedSigner.toLowerCase() !== activeWallet.toLowerCase()) throw new Error("The connected account is no longer the delegated wallet itself. No transaction was sent.");
-      await p.request({
-        method: "eth_call",
-        params: [{ from: connectedSigner, to: activeWallet, value: "0x0", data: ADD_SELECTOR + ownerArg }, "latest"]
-      });
       if (alreadyPresent) {
         inspectedOwners = latestOwners;
         ownersOutput.textContent = latestOwners.map(o => o.display).join("\n") + "\nTurnkey signer already present: true";
         setStatus("Turnkey signer is already an owner. No transaction was sent.", "good");
         return;
       }
+      await p.request({
+        method: "eth_call",
+        params: [{ from: connectedSigner, to: activeWallet, value: "0x0", data: ADD_SELECTOR + ownerArg }, "latest"]
+      });
       const data = ADD_SELECTOR + ownerArg;
       const approved = window.confirm(
         "You are about to add this existing Turnkey signer as an owner of the verified delegated Smart Wallet on Base Mainnet.\n\n" +
