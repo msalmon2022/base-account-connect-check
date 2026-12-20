@@ -1072,10 +1072,12 @@ messageTestButton.addEventListener("click", async () => {
   messageTestButton.disabled = true;
   messageTestOutput.textContent = "Reading the existing Turnkey wallet accounts for the authenticated sub-organization…";
   messageTestOutput.className = "value";
+  let testStage = "checking authenticated session";
   try {
     if (!authenticatedTurnkeyClient) {
       throw new Error("No active Turnkey passkey session is available. Authenticate with the existing passkey first.");
     }
+    testStage = "reading existing Turnkey wallet inventory";
     const wallets = await authenticatedTurnkeyClient.fetchWallets({ organizationId: SUB_ORG_ID });
     const accounts = wallets.flatMap((wallet) => Array.isArray(wallet.accounts) ? wallet.accounts : []);
     const signer = accounts.find((account) =>
@@ -1090,12 +1092,14 @@ messageTestButton.addEventListener("click", async () => {
     }
     const message = "First Dominion Turnkey signer verification only. No transaction, owner change, or asset transfer. " + crypto.randomUUID();
     messageTestOutput.textContent = "Existing signer found. Requesting a purpose-limited message signature from Turnkey…";
+    testStage = "requesting message signature from Turnkey";
     const result = await authenticatedTurnkeyClient.signMessage({
       walletAccount: signer,
       message,
       addEthereumPrefix: true,
       organizationId: SUB_ORG_ID
     });
+    testStage = "checking Turnkey signature response";
     if (!result || typeof result.r !== "string" || typeof result.s !== "string" ||
         (typeof result.v !== "string" && typeof result.v !== "number")) {
       throw new Error("Turnkey did not return the expected ECDSA signature fields. No transaction was created.");
@@ -1106,6 +1110,7 @@ messageTestButton.addEventListener("click", async () => {
       throw new Error("Turnkey returned an unexpected signature recovery value. No transaction was created.");
     }
     if (v === 0 || v === 1) v += 27;
+    testStage = "normalizing signature components";
     const normalizeSignaturePart = (value, fieldName) => {
       const hex = value.startsWith("0x") ? value.slice(2) : value;
       if (!/^[0-9a-fA-F]{64}$/.test(hex)) {
@@ -1116,6 +1121,7 @@ messageTestButton.addEventListener("click", async () => {
     const rHex = normalizeSignaturePart(result.r, "r");
     const sHex = normalizeSignaturePart(result.s, "s");
     const ethersModule = await import("https://cdn.jsdelivr.net/npm/ethers@6.13.4/+esm");
+    testStage = "verifying the message signature with ethers";
     const signature = ethersModule.Signature.from({ r: rHex, s: sHex, v }).serialized;
     const recovered = ethersModule.verifyMessage(message, signature);
     const expected = "0xc8849f32bd8e5f42923b9c16ecac48d09fe371da";
@@ -1137,6 +1143,7 @@ messageTestButton.addEventListener("click", async () => {
   } catch (error) {
     messageTestOutput.textContent =
       "MESSAGE-ONLY SIGNER TEST DID NOT COMPLETE.\\n" +
+      "Failed stage: " + testStage + "\\n" +
       (error?.message || String(error)) + "\\n" +
       "No blockchain transaction was created. No wallet owner was changed. No assets were moved.";
     messageTestOutput.className = "value warn";
