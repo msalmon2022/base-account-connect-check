@@ -547,6 +547,7 @@ auditButton.addEventListener("click", async () => {
   let walletProvider = null;
   let ownerPresent = null;
   let f5OwnerPresent = false;
+  let capabilityVerified = false;
   let connectedOwnerAddress = null;
   const setStatus = (message, kind="") => {
     status.textContent = message;
@@ -656,7 +657,7 @@ auditButton.addEventListener("click", async () => {
     const f5IsOwner = BigInt(f5Raw) !== 0n;
     f5OwnerPresent = f5IsOwner;
     ownerPresent = BigInt(turnkeyRaw) !== 0n;
-    addButton.disabled = !(f5OwnerPresent && !ownerPresent);
+    addButton.disabled = !(capabilityVerified && f5OwnerPresent && !ownerPresent);
     setStatus(
       "F5 account " + connectedOwnerAddress + " owner of Smart Wallet: " + f5IsOwner +
       "\\nTurnkey signer " + TURNKEY_OWNER + " owner of Smart Wallet: " + ownerPresent +
@@ -691,7 +692,8 @@ auditButton.addEventListener("click", async () => {
       const matches = normalizedAddress === expectedAddress;
       const onBase = chainId === BASE;
       const alreadyOwner = await checkOwner(sdkProvider);
-      addButton.disabled = !(matches && onBase && f5OwnerPresent && !alreadyOwner);
+      capabilityVerified = matches && onBase;
+      addButton.disabled = !(capabilityVerified && f5OwnerPresent && !alreadyOwner);
       capabilityStatus.textContent =
         "F5 READ-ONLY CHECK build: 2026-12-20-R2\\n" +
         "Connected Coinbase Wallet account: " + sdkAddress + "\\n" +
@@ -701,11 +703,15 @@ auditButton.addEventListener("click", async () => {
         "Network: " + (onBase ? "Base Mainnet (8453)" : "Chain ID " + chainId) + "\\n" +
         (matches && onBase
           ? (alreadyOwner
-              ? "PASS: the signer is already an owner. No transaction is needed."
-              : "PASS: F5 account connected and Smart Wallet owner status read. Owner-changing actions remain disabled in this read-only test.")
+              ? "PASS: the Turnkey signer is already an owner. No transaction is needed."
+              : (f5OwnerPresent
+                  ? "PASS: F5 account is an existing owner. The Add Turnkey signer button is enabled for your Coinbase Wallet approval."
+                  : "STOP: F5 account is not an existing Smart Wallet owner. No owner-add action is available."))
           : "STOP: this SDK connection does not match the configured wallet and Base network. Do not proceed with owner integration from this session.");
       capabilityStatus.className = "value " + (matches && onBase ? "good" : "warn");
     } catch (e) {
+      capabilityVerified = false;
+      addButton.disabled = true;
       capabilityStatus.textContent =
         "Coinbase Wallet SDK connection failed: " + (e?.message || String(e)) +
         "\\nNo transaction was sent. No owner change was attempted.";
