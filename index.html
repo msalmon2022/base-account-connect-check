@@ -495,7 +495,7 @@ auditButton.addEventListener("click", async () => {
 
 <script type="module">
 (() => {
-  const expected = "0x49730bde4d92d24c7b25fb03bc47c6593605789";
+  const expected = "0x177d739935664b6ee0b368e8add1e17cd75336f5";
   let baseAddress = "", injectedAddress = "";
   const baseOut = document.getElementById("baseProviderResult");
   const injectedOut = document.getElementById("injectedProviderResult");
@@ -732,7 +732,7 @@ auditButton.addEventListener("click", async () => {
       capabilityVerified = matches && onBase && eip7702AuthAdvertised;
       addButton.disabled = true; // No authorization or owner change is attempted by this read-only capability probe.
       capabilityStatus.textContent =
-        "F5 EIP-7702 READ-ONLY CAPABILITY PROBE build: 2026-12-20-R7\\n" +
+        "F5 EIP-7702 READ-ONLY CAPABILITY PROBE build: 2026-12-20-R8\\n" +
         "Connected F5 account: " + sdkAddress + "\\n" +
         "Expected F5 account: " + expectedAddress + "\\n" +
         "Address comparison (trimmed, case-insensitive): " + matches + "\\n" +
