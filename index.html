@@ -943,7 +943,20 @@ auditButton.addEventListener("click", async () => {
         verified ? "good" : "warn"
       );
     } catch (error) {
-      setStatus("Owner addition did not complete: " + (error?.message || String(error)) + "\nNo success is assumed. If a transaction hash was returned, check it on BaseScan before retrying.", "bad");
+      const providerError = {
+        name: error?.name || null,
+        code: error?.code ?? null,
+        message: error?.message || String(error),
+        data: error?.data ?? null,
+        cause: error?.cause?.message || error?.cause || null,
+        details: error?.details ?? null
+      };
+      setStatus(
+        "Owner addition did not complete. Raw Coinbase/provider error:\n" +
+        JSON.stringify(providerError, null, 2) +
+        "\nNo success is assumed. If a transaction hash or call-batch ID was returned, check wallet activity before retrying.",
+        "bad"
+      );
     } finally {
       addButton.disabled = !inspectionPassed || !connectedSigner || connectedSigner.toLowerCase() !== activeWallet.toLowerCase();
     }
