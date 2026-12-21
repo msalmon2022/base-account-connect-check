@@ -835,27 +835,43 @@ auditButton.addEventListener("click", async () => {
       const txRequest = { from: connectedSigner, to: activeWallet, value: "0x0", data };
       if (!gasPreflightReady) {
         setStatus("Estimating the Base network fee. This step will NOT send a transaction or open Coinbase approval…", "warn");
-        const [gasHex, gasPriceHex, balanceHex] = await Promise.all([
+        const [gasHex, gasPriceHex, balanceHex, feeHistoryResult, priorityResult] = await Promise.all([
           p.request({ method: "eth_estimateGas", params: [txRequest] }),
           p.request({ method: "eth_gasPrice", params: [] }),
-          p.request({ method: "eth_getBalance", params: [activeWallet, "latest"] })
+          p.request({ method: "eth_getBalance", params: [activeWallet, "latest"] }),
+          p.request({ method: "eth_feeHistory", params: ["0x5", "latest", [50]] }).catch(error => ({ _error: error?.message || String(error) })),
+          p.request({ method: "eth_maxPriorityFeePerGas", params: [] }).catch(error => ({ _error: error?.message || String(error) }))
         ]);
         const gasLimit = BigInt(gasHex);
         const gasPrice = BigInt(gasPriceHex);
         const balance = BigInt(balanceHex);
         const estimatedFee = gasLimit * gasPrice;
-        const safetyFee = estimatedFee * 120n / 100n;
+        const baseFees = Array.isArray(feeHistoryResult?.baseFeePerGas) ? feeHistoryResult.baseFeePerGas : [];
+        const latestBaseFee = baseFees.length ? BigInt(baseFees[baseFees.length - 1]) : 0n;
+        const rewards = Array.isArray(feeHistoryResult?.reward) ? feeHistoryResult.reward.flat().filter(Boolean) : [];
+        const priorityFee = typeof priorityResult === "string"
+          ? BigInt(priorityResult)
+          : (rewards.length ? BigInt(rewards[rewards.length - 1]) : 0n);
+        const maxFeePerGas = latestBaseFee * 2n + priorityFee;
+        const eip1559Fee = gasLimit * maxFeePerGas;
+        const safetyFee = (maxFeePerGas > 0n ? eip1559Fee : estimatedFee) * 120n / 100n;
         const toEth = value => (Number(value) / 1e18).toFixed(12);
         const toGwei = value => (Number(value) / 1e9).toFixed(6);
         const feeReport =
-          "PRE-FLIGHT ESTIMATE — NO TRANSACTION SENT\n" +
-          "Smart Wallet Base ETH balance: " + toEth(balance) + " ETH\n" +
-          "Estimated gas units: " + gasLimit.toString() + "\n" +
-          "Current gas price: " + toGwei(gasPrice) + " gwei\n" +
-          "Estimated network fee: " + toEth(estimatedFee) + " ETH\n" +
-          "Estimated fee with 20% buffer: " + toEth(safetyFee) + " ETH\n" +
-          "Balance covers buffered estimate: " + (balance >= safetyFee ? "YES" : "NO") + "\n\n" +
-          "This is an RPC estimate; Coinbase may calculate a different final fee.";
+          "PRE-FLIGHT ESTIMATE — NO TRANSACTION SENT\\n" +
+          "Smart Wallet Base ETH balance: " + toEth(balance) + " ETH\\n" +
+          "Estimated gas units: " + gasLimit.toString() + "\\n" +
+          "eth_gasPrice: " + toGwei(gasPrice) + " gwei\\n" +
+          "Latest Base fee: " + (latestBaseFee ? toGwei(latestBaseFee) + " gwei" : "unavailable") + "\\n" +
+          "Priority fee: " + toGwei(priorityFee) + " gwei\\n" +
+          "Conservative EIP-1559 max fee: " + (maxFeePerGas ? toGwei(maxFeePerGas) + " gwei" : "unavailable") + "\\n" +
+          "Legacy RPC fee estimate: " + toEth(estimatedFee) + " ETH\\n" +
+          "EIP-1559 fee estimate: " + (maxFeePerGas ? toEth(eip1559Fee) + " ETH" : "unavailable") + "\\n" +
+          "EIP-1559 estimate with 20% buffer: " + toEth(safetyFee) + " ETH\\n" +
+          "Balance covers conservative buffered estimate: " + (balance >= safetyFee ? "YES" : "NO") + "\\n" +
+          (feeHistoryResult?._error ? "Fee-history RPC note: " + feeHistoryResult._error + "\\n" : "") +
+          (priorityResult?._error ? "Priority-fee RPC note: " + priorityResult._error + "\\n" : "") +
+          "\\nThis estimate excludes wallet-specific overhead or sponsorship rules.";
         setStatus(feeReport, balance >= safetyFee ? "good" : "bad");
         if (balance < safetyFee) {
           gasPreflightReady = false;
