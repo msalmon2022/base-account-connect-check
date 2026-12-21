@@ -884,7 +884,9 @@ auditButton.addEventListener("click", async () => {
           version: "2.0.0",
           from: connectedSigner,
           chainId: BASE,
-          atomicRequired: true,
+          // This batch contains exactly one EVM call. The transaction itself is atomic;
+          // do not require the wallet's optional multi-call atomicBatch capability.
+          atomicRequired: false,
           calls: [{ to: activeWallet, value: "0x0", data }]
         }]
       });
