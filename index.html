@@ -564,13 +564,35 @@ auditButton.addEventListener("click", async () => {
     }
   });
   document.getElementById("checkInjectedProvider").addEventListener("click", async () => {
-    injectedOut.textContent = "Checking…";
+    injectedAddress = "";
+    injectedOut.textContent = "Browser provider button received the click. Detecting injected wallet…";
+    injectedOut.className = "value";
     try {
-      const p = window.ethereum;
-      if (!p) { show(injectedOut, "", "No injected browser wallet provider detected in this browser."); return; }
+      const candidates = [];
+      if (window.ethereum) {
+        if (Array.isArray(window.ethereum.providers)) candidates.push(...window.ethereum.providers);
+        candidates.push(window.ethereum);
+      }
+      const p = candidates.find(x => x && (x.isCoinbaseWallet || x.isCoinbaseBrowser || x.isMetaMask)) || candidates[0];
+      if (!p || typeof p.request !== "function") {
+        injectedOut.textContent =
+          "Button click detected, but this page has no injected EIP-1193 browser wallet provider.\n" +
+          "window.ethereum: " + (window.ethereum ? "present without request()" : "not present") + "\n" +
+          "This commonly occurs when the page is opened in an in-app browser rather than Coinbase Wallet's dapp browser or a browser with its wallet provider enabled.\n" +
+          "No account request, signature, or transaction was made.";
+        injectedOut.className = "value warn";
+        compare();
+        return;
+      }
+      const providerName = p.isCoinbaseWallet ? "Coinbase Wallet" : p.isMetaMask ? "MetaMask/injected EIP-1193" : "Injected EIP-1193 provider";
       const accounts = await p.request({ method: "eth_requestAccounts" });
       injectedAddress = Array.isArray(accounts) && accounts.length ? String(accounts[0]) : "";
-      if (!injectedAddress) { show(injectedOut, "", "No account returned by browser provider."); return; }
+      if (!injectedAddress) {
+        injectedOut.textContent = "Provider detected: " + providerName + "\nNo account was returned. No signature or transaction was requested.";
+        injectedOut.className = "value warn";
+        compare();
+        return;
+      }
       let chain = "unknown", caps = null, capError = null;
       try { chain = String(await p.request({ method: "eth_chainId" })).toLowerCase(); } catch (e) {}
       try { caps = await p.request({ method: "wallet_getCapabilities", params: [injectedAddress, ["0x2105"]] }); }
@@ -579,14 +601,19 @@ auditButton.addEventListener("click", async () => {
       const eip7702 = !!(baseCaps && Object.prototype.hasOwnProperty.call(baseCaps, "eip7702Auth"));
       const matches = injectedAddress.toLowerCase() === expected;
       injectedOut.textContent =
+        "Provider: " + providerName + "\n" +
         "Injected provider account: " + injectedAddress + "\n" +
-        "Expected F5 match: " + matches + "\n" +
+        "Expected mobile Smart Wallet match: " + matches + "\n" +
         "Chain: " + (chain === "0x2105" ? "Base Mainnet (8453)" : chain) + "\n" +
         "wallet_getCapabilities: " + (capError ? "ERROR: " + capError : "returned") + "\n" +
         "eip7702Auth advertised: " + eip7702 + "\n" +
-        "Capabilities: " + (caps ? JSON.stringify(caps, null, 2) : "unavailable");
+        "Capabilities: " + (caps ? JSON.stringify(caps, null, 2) : "unavailable") + "\n" +
+        "Read-only: no signature or transaction requested.";
       injectedOut.className = "value " + (matches && chain === "0x2105" ? "good" : "warn");
-    } catch (e) { show(injectedOut, "", String(e?.message || e)); }
+    } catch (e) {
+      injectedOut.textContent = "Browser provider check failed: " + (e?.message || String(e)) + "\nNo signature or transaction was requested.";
+      injectedOut.className = "value warn";
+    }
     compare();
   });
 })();
